@@ -1,5 +1,5 @@
-import { Check, LoaderCircle, MoreHorizontal, Search } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { Check, LoaderCircle, MoreHorizontal, Search, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 
 import { formatDuration } from '@/lib/format'
@@ -18,6 +18,7 @@ export function SearchPage() {
   const [params, setParams] = useSearchParams()
   const urlQuery = params.get('q') ?? ''
   const [input, setInput] = useState(urlQuery)
+  const field = useRef<HTMLInputElement>(null)
 
   // L'URL porte la requête (partage, retour arrière) ; on attend une pause de frappe.
   useEffect(() => {
@@ -58,6 +59,7 @@ export function SearchPage() {
           className="pointer-events-none absolute top-1/2 left-4 z-10 size-5 -translate-y-1/2 text-[var(--color-fg-muted)]"
         />
         <input
+          ref={field}
           id="search-input"
           type="search"
           autoFocus
@@ -68,8 +70,23 @@ export function SearchPage() {
           onChange={(e) => {
             setInput(e.target.value)
           }}
-          className={`${inputClass} glass h-14 pl-12 text-base`}
+          // La croix native de Safari/Chrome est masquée : la nôtre est visible et tactile (44 px).
+          className={`${inputClass} glass h-14 pr-14 pl-12 text-base [&::-webkit-search-cancel-button]:appearance-none`}
         />
+        {input && (
+          <button
+            type="button"
+            aria-label={t('Effacer la recherche', 'Clear search')}
+            onClick={() => {
+              setInput('')
+              setParams({}, { replace: true })
+              field.current?.focus()
+            }}
+            className="press absolute top-1/2 right-1.5 z-10 grid size-11 -translate-y-1/2 place-items-center rounded-full text-[var(--color-fg-muted)] hover:bg-white/10 hover:text-[var(--color-fg)]"
+          >
+            <X aria-hidden="true" className="size-5" />
+          </button>
+        )}
       </form>
 
       {!urlQuery && (

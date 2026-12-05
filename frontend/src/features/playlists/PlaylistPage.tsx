@@ -59,6 +59,8 @@ export function PlaylistPage() {
   const move = useMovePlaylistItem()
   const remove = useRemovePlaylistItem()
   const [menuTrack, setMenuTrack] = useState<Track | null>(null)
+  // Entrée de playlist du menu ouvert, pour proposer « Retirer de la playlist ».
+  const [menuItemId, setMenuItemId] = useState<number | null>(null)
   const [renaming, setRenaming] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [sharing, setSharing] = useState(false)
@@ -86,6 +88,17 @@ export function PlaylistPage() {
   const people = new Map<string, Person>(
     [data.owner, ...data.members].map((person) => [person.username, person]),
   )
+
+  function removeItem(itemId: number) {
+    remove.mutate(
+      { playlistId: data.id, itemId },
+      {
+        onError: (e) => {
+          toast.error(e.message)
+        },
+      },
+    )
+  }
 
   function onDragEnd(event: DragEndEvent) {
     const { active, over } = event
@@ -319,16 +332,10 @@ export function PlaylistPage() {
                   }
                   onMenu={() => {
                     setMenuTrack(item.track)
+                    setMenuItemId(item.item_id)
                   }}
                   onRemove={() => {
-                    remove.mutate(
-                      { playlistId: data.id, itemId: item.item_id },
-                      {
-                        onError: (e) => {
-                          toast.error(e.message)
-                        },
-                      },
-                    )
+                    removeItem(item.item_id)
                   }}
                 />
               ))}
@@ -341,7 +348,15 @@ export function PlaylistPage() {
         track={menuTrack}
         onClose={() => {
           setMenuTrack(null)
+          setMenuItemId(null)
         }}
+        onRemoveFromPlaylist={
+          data.can_edit && menuItemId !== null
+            ? () => {
+                removeItem(menuItemId)
+              }
+            : undefined
+        }
       />
       <SharePanel
         open={sharing}
@@ -399,6 +414,7 @@ function SortableRow({
         index={index}
         onMenu={onMenu}
         onPlay={onPlay}
+        compactOnMobile
         handle={
           <button
             type="button"
@@ -424,15 +440,18 @@ function SortableRow({
                 </span>
               </span>
             )}
-            <IconButton
-              label={t(
-                `Retirer ${item.track.title} de la playlist`,
-                `Remove ${item.track.title} from playlist`,
-              )}
-              onClick={onRemove}
-            >
-              <X className="size-5" />
-            </IconButton>
+            {/* Sur mobile, le retrait passe par le menu « … » : le titre garde la place. */}
+            <span className="hidden sm:contents">
+              <IconButton
+                label={t(
+                  `Retirer ${item.track.title} de la playlist`,
+                  `Remove ${item.track.title} from playlist`,
+                )}
+                onClick={onRemove}
+              >
+                <X className="size-5" />
+              </IconButton>
+            </span>
           </>
         }
       />

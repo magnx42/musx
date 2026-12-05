@@ -1,4 +1,4 @@
-import { ImageUp, ListEnd, ListPlus, ListStart, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Heart, ImageUp, ListEnd, ListPlus, ListStart, ListX, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 
 import { formatDuration } from '@/lib/format'
@@ -8,6 +8,7 @@ import {
   useDeleteTrack,
   usePlaylists,
   useReplaceCover,
+  useSetFavorite,
   useUpdateTrack,
 } from '@/lib/queries'
 import { t } from '@/lib/i18n'
@@ -20,7 +21,16 @@ import { Cover, Dialog, GhostButton, Mosaic, PrimaryButton, inputClass } from '@
 type Mode = 'menu' | 'playlist' | 'edit' | 'delete'
 
 /** Actions d'un morceau dans une feuille (mobile) / fenêtre (desktop). */
-export function TrackActions({ track: requested, onClose }: { track: Track | null; onClose: () => void }) {
+export function TrackActions({
+  track: requested,
+  onClose,
+  onRemoveFromPlaylist,
+}: {
+  track: Track | null
+  onClose: () => void
+  /** Fourni dans une playlist modifiable : ajoute « Retirer de la playlist » au menu. */
+  onRemoveFromPlaylist?: (() => void) | undefined
+}) {
   // Dernier morceau ouvert, gardé pendant la sortie animée (sinon la feuille redescend vide).
   const [shown, setShown] = useState(requested)
   if (requested && requested !== shown) setShown(requested)
@@ -50,7 +60,9 @@ export function TrackActions({ track: requested, onClose }: { track: Track | nul
 
   return (
     <Dialog open={requested !== null} onClose={onClose} title={title}>
-      {track && mode === 'menu' && <Menu track={track} onPick={setMode} onDone={onClose} />}
+      {track && mode === 'menu' && (
+        <Menu track={track} onPick={setMode} onDone={onClose} onRemoveFromPlaylist={onRemoveFromPlaylist} />
+      )}
       {track && mode === 'playlist' && <PlaylistPicker track={track} onDone={onClose} />}
       {track && mode === 'edit' && <EditForm track={track} onDone={onClose} />}
       {track && mode === 'delete' && <DeleteConfirm track={track} onDone={onClose} />}
@@ -85,8 +97,19 @@ function ActionButton({
   )
 }
 
-function Menu({ track, onPick, onDone }: { track: Track; onPick: (mode: Mode) => void; onDone: () => void }) {
+function Menu({
+  track,
+  onPick,
+  onDone,
+  onRemoveFromPlaylist,
+}: {
+  track: Track
+  onPick: (mode: Mode) => void
+  onDone: () => void
+  onRemoveFromPlaylist?: (() => void) | undefined
+}) {
   const cover = useReplaceCover()
+  const favorite = useSetFavorite()
   const fileInput = useRef<HTMLInputElement>(null)
   return (
     <div className="space-y-4">
@@ -129,6 +152,39 @@ function Menu({ track, onPick, onDone }: { track: Track; onPick: (mode: Mode) =>
         >
           {t('Ajouter à une playlist', 'Add to playlist')}
         </ActionButton>
+        <ActionButton
+          icon={
+            <Heart
+              className={`size-5 ${track.favorite ? 'fill-current text-[var(--color-pink-300)]' : ''}`}
+            />
+          }
+          onClick={() => {
+            favorite.mutate(
+              { id: track.id, favorite: !track.favorite },
+              {
+                onError: (e) => {
+                  toast.error(e.message)
+                },
+              },
+            )
+            onDone()
+          }}
+        >
+          {track.favorite
+            ? t('Retirer des favoris', 'Remove from favorites')
+            : t('Ajouter aux favoris', 'Add to favorites')}
+        </ActionButton>
+        {onRemoveFromPlaylist && (
+          <ActionButton
+            icon={<ListX className="size-5" />}
+            onClick={() => {
+              onRemoveFromPlaylist()
+              onDone()
+            }}
+          >
+            {t('Retirer de la playlist', 'Remove from playlist')}
+          </ActionButton>
+        )}
         <ActionButton
           icon={<Pencil className="size-5" />}
           onClick={() => {

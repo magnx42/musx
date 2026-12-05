@@ -77,6 +77,7 @@ export function TrackRow({
   extra,
   handle,
   order,
+  compactOnMobile = false,
 }: {
   track: Track
   index: number | null
@@ -86,6 +87,9 @@ export function TrackRow({
   onPlay: () => void
   extra?: ReactNode
   handle?: ReactNode
+  /** Ligne chargée (poignée, retrait) : sur mobile, le cœur passe dans le menu « … » pour laisser
+   * la place au titre. */
+  compactOnMobile?: boolean
 }) {
   const favorite = useSetFavorite()
   const isCurrent = usePlayer((s) => currentTrack(s)?.id === track.id)
@@ -139,35 +143,37 @@ export function TrackRow({
       <span className="hidden font-mono text-xs text-[var(--color-fg-muted)] tabular-nums sm:inline">
         {formatDuration(track.duration_s)}
       </span>
-      <IconButton
-        label={
-          track.favorite
-            ? t('Retirer des favoris', 'Remove from favorites')
-            : t('Ajouter aux favoris', 'Add to favorites')
-        }
-        active={track.favorite}
-        onClick={() => {
-          if (!track.favorite) setPop((n) => n + 1)
-          favorite.mutate(
-            { id: track.id, favorite: !track.favorite },
-            {
-              onError: (e) => {
-                toast.error(e.message)
+      <span className={compactOnMobile ? 'hidden sm:contents' : 'contents'}>
+        <IconButton
+          label={
+            track.favorite
+              ? t('Retirer des favoris', 'Remove from favorites')
+              : t('Ajouter aux favoris', 'Add to favorites')
+          }
+          active={track.favorite}
+          onClick={() => {
+            if (!track.favorite) setPop((n) => n + 1)
+            favorite.mutate(
+              { id: track.id, favorite: !track.favorite },
+              {
+                onError: (e) => {
+                  toast.error(e.message)
+                },
               },
-            },
-          )
-        }}
-      >
-        <span key={pop} className={`relative grid place-items-center ${pop ? 'heart-pop' : ''}`}>
-          {pop > 0 && (
-            <span
-              aria-hidden="true"
-              className="heart-burst absolute size-8 rounded-full border-2 border-[var(--color-pink-300)]"
-            />
-          )}
-          <Heart className={`size-5 ${track.favorite ? 'fill-current' : ''}`} />
-        </span>
-      </IconButton>
+            )
+          }}
+        >
+          <span key={pop} className={`relative grid place-items-center ${pop ? 'heart-pop' : ''}`}>
+            {pop > 0 && (
+              <span
+                aria-hidden="true"
+                className="heart-burst absolute size-8 rounded-full border-2 border-[var(--color-pink-300)]"
+              />
+            )}
+            <Heart className={`size-5 ${track.favorite ? 'fill-current' : ''}`} />
+          </span>
+        </IconButton>
+      </span>
       <IconButton label={t(`Actions pour ${track.title}`, `Actions for ${track.title}`)} onClick={onMenu}>
         <MoreHorizontal className="size-5" />
       </IconButton>

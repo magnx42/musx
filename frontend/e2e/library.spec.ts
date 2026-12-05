@@ -80,6 +80,23 @@ test('créer une playlist et y ajouter un morceau', async ({ page, browserName }
     .click()
   await expect(page.getByRole('heading', { name: playlistName })).toBeVisible()
   await expect(page.getByText(title, { exact: true })).toBeVisible()
+
+  // Le retrait passe aussi par le menu « … » (seul accès sur mobile, où la croix est masquée).
+  await page.getByRole('button', { name: `Actions pour ${title}` }).click()
+  await page.getByRole('button', { name: 'Retirer de la playlist' }).click()
+  await expect(page.getByRole('button', { name: `Lire ${title}` })).toBeHidden()
+})
+
+test('la croix efface tout le champ de recherche', async ({ page }) => {
+  await login(page)
+  await page.goto('/search?q=quelque%20chose')
+  const field = page.getByRole('searchbox')
+  await expect(field).toHaveValue('quelque chose')
+  await page.getByRole('button', { name: 'Effacer la recherche' }).click()
+  await expect(field).toHaveValue('')
+  await expect(field).toBeFocused()
+  await expect(page).not.toHaveURL(/q=/)
+  await expect(page.getByRole('button', { name: 'Effacer la recherche' })).toBeHidden()
 })
 
 test('import d’une liste : les lignes introuvables sont signalées', async ({ page, browserName }) => {
