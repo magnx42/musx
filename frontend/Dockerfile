@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # Build du front puis service statique par Caddy (qui fait aussi reverse proxy de l'API).
-FROM node:24-slim AS build
+FROM node:26-slim AS build
 RUN npm install -g pnpm@12
 WORKDIR /app
 COPY package.json pnpm-lock.yaml ./
