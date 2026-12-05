@@ -632,3 +632,14 @@ dialog.sheet[open] .stagger > *:nth-child(n + 7) {
     animation: none;
   }
 }
+
+/* Clavier virtuel ouvert (src/lib/keyboard.ts) : iOS remonte les éléments fixés au-dessus du
+   clavier quand on fait défiler. La barre d'onglets se masque, le lecteur prend sa place. */
+@media (width < 48rem) {
+  html[data-keyboard] .tabbar {
+    display: none;
+  }
+  html[data-keyboard] .player-dock {
+    bottom: 0.5rem;
+  }
+}

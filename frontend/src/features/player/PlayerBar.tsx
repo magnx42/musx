@@ -34,7 +34,7 @@ export function PlayerBar() {
 
   return (
     <div
-      className="fixed inset-x-3 bottom-[calc(var(--edge-bottom)+4.5rem)] z-20 md:inset-x-4 md:bottom-4"
+      className="player-dock fixed inset-x-3 bottom-[calc(var(--edge-bottom)+4.5rem)] z-20 md:inset-x-4 md:bottom-4"
       role="region"
       aria-label={t('Lecteur', 'Player')}
     >

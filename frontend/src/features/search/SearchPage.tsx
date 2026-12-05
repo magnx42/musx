@@ -19,6 +19,7 @@ export function SearchPage() {
   const urlQuery = params.get('q') ?? ''
   const [input, setInput] = useState(urlQuery)
   const field = useRef<HTMLInputElement>(null)
+  const form = useRef<HTMLFormElement>(null)
 
   // L'URL porte la requête (partage, retour arrière) ; on attend une pause de frappe.
   useEffect(() => {
@@ -30,6 +31,17 @@ export function SearchPage() {
       window.clearTimeout(handle)
     }
   }, [input, urlQuery, setParams])
+
+  // Nouvelle recherche alors qu'on avait défilé : on revient au début des résultats, juste sous
+  // la barre (qui reste à sa place, collée en haut) plutôt qu'au milieu de la nouvelle liste.
+  useEffect(() => {
+    const element = form.current
+    const section = element?.parentElement
+    if (!element || !section) return
+    const stuckAt = Number.parseFloat(getComputedStyle(element).top) || 0
+    const resultsStart = section.getBoundingClientRect().top + window.scrollY - stuckAt
+    if (window.scrollY > resultsStart) window.scrollTo({ top: resultsStart })
+  }, [urlQuery])
 
   const search = useSearch(urlQuery)
   const [menu, setMenu] = useState<RemoteTarget | null>(null)
@@ -49,7 +61,9 @@ export function SearchPage() {
           const next = input.trim()
           setParams(next ? { q: next } : {}, { replace: true })
         }}
-        className="relative"
+        ref={form}
+        // Collée en haut : on défile dans les résultats et on retape sans que la barre bouge.
+        className="sticky top-[var(--edge-top)] z-20 md:top-4"
       >
         <label htmlFor="search-input" className="sr-only">
           {t('Rechercher un titre, un artiste', 'Search for a track or an artist')}

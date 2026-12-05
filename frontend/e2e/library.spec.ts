@@ -156,3 +156,17 @@ test('page album et mix générés', async ({ page }) => {
     await expect(page.getByRole('list', { name: 'Titres' })).toBeVisible()
   }
 })
+
+test('clavier à l’écran sur mobile : la barre d’onglets se masque', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'barre d’onglets mobile uniquement')
+  await login(page)
+  await page.goto('/search')
+  const tabs = page.getByRole('navigation', { name: 'Navigation principale' })
+  await expect(tabs).toBeVisible()
+  // Playwright ne sait pas faire rétrécir la zone visible comme le clavier d'iOS : on pose
+  // directement l'attribut que src/lib/keyboard.ts calcule (logique testée en unitaire).
+  await page.evaluate("document.documentElement.dataset.keyboard = ''")
+  await expect(tabs).toBeHidden()
+  await page.evaluate('delete document.documentElement.dataset.keyboard')
+  await expect(tabs).toBeVisible()
+})

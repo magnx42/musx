@@ -101,7 +101,7 @@ export function Shell() {
       {/* Navigation mobile : verre dense, le contenu défile dessous sans jamais se lire au travers. */}
       <nav
         aria-label={t('Navigation principale', 'Main navigation')}
-        className="glass-bar fixed inset-x-0 bottom-0 z-30 flex justify-around border-x-0 border-b-0 px-2 pb-[var(--edge-bottom)] md:hidden"
+        className="tabbar glass-bar fixed inset-x-0 bottom-0 z-30 flex justify-around border-x-0 border-b-0 px-2 pb-[var(--edge-bottom)] md:hidden"
       >
         {MOBILE_NAV.map((item) => {
           const Icon = item.icon

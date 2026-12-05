@@ -30,11 +30,13 @@ import { ApiError } from '@/lib/api'
 import { registerServiceWorker } from '@/app/registerSW'
 import { installErrorReporting } from '@/lib/clientLog'
 import { syncLanguage } from '@/lib/i18n'
+import { watchVirtualKeyboard } from '@/lib/keyboard'
 
 import './styles.css'
 
 installErrorReporting()
 registerServiceWorker()
+watchVirtualKeyboard()
 
 const queryClient = new QueryClient({
   defaultOptions: {
