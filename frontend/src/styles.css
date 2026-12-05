@@ -1,0 +1,627 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+@import '@fontsource-variable/bricolage-grotesque';
+
+/* Design system « Néon de nuit » : voir docs/DESIGN.md. Palette Tokyo Night en OKLCH. */
+@theme {
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+  --font-display: 'Bricolage Grotesque Variable', 'Geist Variable', ui-sans-serif, sans-serif;
+
+  /* Palette Tokyo Night : #130F40 #5B2A86 #C724B1 #FF7EE3 */
+  --color-night-950: oklch(0.13 0.04 284);
+  --color-night-900: oklch(0.159 0.047 283.6);
+  --color-night-800: oklch(0.212 0.089 279.3);
+  --color-violet-600: oklch(0.4 0.148 305);
+  --color-magenta-500: oklch(0.581 0.237 334.7);
+  --color-pink-300: oklch(0.772 0.195 336.2);
+
+  /* Sémantique */
+  --color-bg: var(--color-night-950);
+  --color-surface: oklch(0.26 0.06 290 / 0.45);
+  --color-surface-strong: oklch(0.3 0.07 295 / 0.6);
+  --color-line: oklch(0.85 0.05 320 / 0.14);
+  --color-fg: oklch(0.97 0.01 320);
+  --color-fg-muted: oklch(0.78 0.03 310);
+  --color-accent: var(--color-magenta-500);
+  --color-accent-fg: oklch(0.99 0 0);
+  --color-danger: oklch(0.72 0.17 25);
+
+  --radius-card: 1.75rem;
+  --radius-pill: 999px;
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Ressort amorti (léger dépassement) : panneaux qui montent, pochettes qui arrivent. */
+  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+
+  /* Hauteurs réservées sous le contenu (mini-lecteur + navigation mobile, lecteur desktop). */
+  --space-player-mobile: calc(9.5rem + env(safe-area-inset-bottom));
+  --space-player-desktop: 7.5rem;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-bg);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    min-height: 100dvh;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-pink-300);
+    outline-offset: 3px;
+    border-radius: 0.5rem;
+  }
+
+  /* Ce qui se touche ne se sélectionne pas : un appui long ouvre le menu d'actions, pas la
+     sélection de texte ni le menu iOS « Copier / Rechercher » (les champs restent sélectionnables). */
+  button,
+  a,
+  [role='button'],
+  [role='menuitem'] {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  img {
+    -webkit-touch-callout: none;
+    -webkit-user-drag: none;
+    user-select: none;
+  }
+
+  /* iOS zoome au focus d'un champ sous 16 px : on garde 16 px minimum. */
+  input,
+  select,
+  textarea {
+    font-size: max(16px, 1rem);
+  }
+}
+
+/* Fond de base sous l'ambiance (la pochette en cours vient par-dessus, voir AmbientBackground). */
+.ambient {
+  background:
+    radial-gradient(60rem 40rem at 15% 10%, oklch(0.4 0.148 305 / 0.45), transparent 60%),
+    radial-gradient(50rem 35rem at 85% 30%, oklch(0.581 0.237 334.7 / 0.22), transparent 60%),
+    radial-gradient(70rem 50rem at 50% 110%, oklch(0.212 0.089 279.3 / 0.9), transparent 70%), var(--color-bg);
+}
+
+/* Titres : grotesque expressive, serrée. */
+.display {
+  font-family: var(--font-display);
+  font-weight: 700;
+  /* Grand œil optique, légèrement condensé : le côté « affiche de concert ». */
+  font-variation-settings:
+    'opsz' 96,
+    'wdth' 85;
+  letter-spacing: -0.04em;
+  line-height: 0.95;
+}
+
+.glass {
+  background: oklch(0.2 0.05 290 / 0.42);
+  border: 1px solid oklch(1 0 0 / 0.08);
+  /* Reflet haut : la lumière tombe sur le verre. */
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.07),
+    0 20px 50px -20px oklch(0 0 0 / 0.5);
+  backdrop-filter: blur(28px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Squelette : reflet violet qui balaye, plutôt qu'un gris qui clignote. */
+.skeleton {
+  background: linear-gradient(
+    100deg,
+    oklch(1 0 0 / 0.05) 30%,
+    oklch(0.581 0.237 334.7 / 0.12) 50%,
+    oklch(1 0 0 / 0.05) 70%
+  );
+  background-size: 300% 100%;
+  animation: skeleton-sweep 1.6s var(--ease-out-soft) infinite;
+}
+
+@keyframes skeleton-sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+/* Barre de progression des téléchargements. */
+.progress-fill {
+  background: linear-gradient(
+    90deg,
+    var(--color-violet-600),
+    var(--color-magenta-500),
+    var(--color-pink-300)
+  );
+  transition: width 400ms var(--ease-out-soft);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+.toast-in {
+  animation: toast-in 260ms var(--ease-out-soft);
+}
+
+/* Barres fixes (lecteur, navigation mobile) : verre plus dense, le contenu défile dessous
+   et le texte doit rester lisible même si le flou n'est pas rendu. */
+/* Menus flottants : posés sur un panneau de verre, un second flou ne voit plus ce qu'il y a
+   derrière (flou imbriqué) ; fond presque opaque pour que rien ne se lise au travers. */
+.glass-menu {
+  background: oklch(0.17 0.055 287 / 0.99);
+  border: 1px solid oklch(1 0 0 / 0.1);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.07),
+    0 24px 60px -18px oklch(0 0 0 / 0.7);
+}
+
+.glass-bar {
+  /* Assez dense pour que rien ne se lise au travers, même si le flou n'est pas rendu. */
+  background: oklch(0.16 0.055 285 / 0.93);
+  border: 1px solid var(--color-line);
+  backdrop-filter: blur(28px) saturate(150%);
+  -webkit-backdrop-filter: blur(28px) saturate(150%);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass,
+  .glass-bar {
+    background: oklch(0.17 0.055 285 / 0.97);
+  }
+}
+
+/* Curseurs (position, volume) : piste fine, remplissage à l'accent, zone tactile de 44 px. */
+.seek {
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.seek::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--color-accent) var(--progress, 0%),
+    oklch(1 0 0 / 0.16) var(--progress, 0%)
+  );
+}
+.seek::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: oklch(1 0 0 / 0.16);
+}
+.seek::-moz-range-progress {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-accent);
+}
+.seek::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 999px;
+  background: var(--color-fg);
+  box-shadow: 0 2px 8px oklch(0 0 0 / 0.4);
+}
+.seek::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-fg);
+}
+
+/* Barres « en lecture ». */
+@keyframes eq {
+  0%,
+  100% {
+    height: 30%;
+  }
+  50% {
+    height: 100%;
+  }
+}
+.eq-bar {
+  height: 60%;
+  animation: eq 900ms var(--ease-out-soft) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .eq-bar {
+    animation: none;
+  }
+}
+
+/* --- Mouvement (docs/DESIGN.md §6) -------------------------------------------------------- */
+
+/* Entrée de page : fondu + léger glissement. */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+.page-in {
+  animation: page-in 320ms var(--ease-out-soft) both;
+}
+
+/* Cascade : chaque élément porte --i (0..11), 30 ms d'écart. */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.rise-in {
+  animation: rise-in 360ms var(--ease-out-soft) both;
+  animation-delay: calc(min(var(--i, 0), 11) * 30ms);
+}
+
+/* Pression : tout ce qui se touche s'enfonce légèrement. */
+.press {
+  transition: transform 140ms var(--ease-out-soft);
+}
+.press:active {
+  transform: scale(0.97);
+}
+
+/* Cœur : « pop » + éclat à l'ajout aux favoris. */
+@keyframes heart-pop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.35);
+  }
+  65% {
+    transform: scale(0.92);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes heart-burst {
+  from {
+    opacity: 0.7;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+}
+.heart-pop {
+  animation: heart-pop 420ms var(--ease-spring);
+}
+.heart-burst {
+  animation: heart-burst 480ms var(--ease-out-soft) forwards;
+}
+
+/* Lecteur plein écran : monte depuis le bas, redescend à la fermeture. */
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+.sheet-in {
+  animation: sheet-in 420ms var(--ease-out-soft) both;
+}
+.sheet-out {
+  animation: sheet-out 280ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+/* Pochette qui arrive (plein écran, changement de morceau). */
+@keyframes cover-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+.cover-in {
+  animation: cover-in 520ms var(--ease-spring) both;
+}
+
+/* Fond ambiant : fondu croisé lent entre deux pochettes. */
+@keyframes ambient-in {
+  from {
+    opacity: 0;
+  }
+}
+.ambient-in {
+  animation: ambient-in 900ms ease-out both;
+}
+
+/* Coverflow : chaque pochette est inclinée selon sa distance au centre (--d, calculée en JS). */
+.coverflow-item {
+  transform: perspective(900px) translateX(calc(var(--d, 0) * -8%)) rotateY(calc(var(--d, 0) * -38deg))
+    scale(calc(1 - min(abs(var(--d, 0)), 1) * 0.14));
+  transition: transform 160ms linear;
+}
+
+/* Bouton lecture du coverflow : visible sur la pochette centrée, ou au survol / focus. */
+.coverflow-play {
+  opacity: clamp(0, 1 - abs(var(--d, 0)) * 3, 1);
+  transition: opacity 160ms linear;
+}
+.coverflow-item:hover .coverflow-play,
+.coverflow-play:focus-visible,
+.coverflow-play.is-playing {
+  opacity: 1;
+}
+
+/* Cartes à pochette : l'anneau de focus épouse la pochette arrondie (et pas un rectangle
+   autour de la carte entière). La carte porte .focus-card, la pochette .focus-target. */
+.focus-card:focus-visible {
+  outline: none;
+}
+.focus-card:focus-visible .focus-target {
+  outline: 2px solid var(--color-pink-300);
+  outline-offset: 3px;
+}
+
+/* --- Menus et fenêtres (Dialog) ------------------------------------------------------------ */
+/* PC : la fenêtre grossit en fondu. Mobile : feuille qui monte du bas avec un léger rebond. */
+/* Menus : verre dense (rien ne doit se lire au travers, même sans flou rendu). */
+dialog.sheet {
+  background: oklch(0.17 0.05 288 / 0.95);
+}
+dialog.sheet[open] {
+  animation: dialog-in 360ms var(--ease-spring) both;
+}
+dialog.sheet[open]::backdrop {
+  animation: backdrop-in 260ms ease-out both;
+}
+dialog.sheet.closing {
+  animation: dialog-out 220ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+dialog.sheet.closing::backdrop {
+  animation: backdrop-out 220ms ease-in both;
+}
+/* Les actions arrivent en cascade, juste derrière la fenêtre. */
+dialog.sheet[open] .stagger > * {
+  animation: rise-in 320ms var(--ease-out-soft) both;
+}
+dialog.sheet[open] .stagger > *:nth-child(2) {
+  animation-delay: 30ms;
+}
+dialog.sheet[open] .stagger > *:nth-child(3) {
+  animation-delay: 60ms;
+}
+dialog.sheet[open] .stagger > *:nth-child(4) {
+  animation-delay: 90ms;
+}
+dialog.sheet[open] .stagger > *:nth-child(5) {
+  animation-delay: 120ms;
+}
+dialog.sheet[open] .stagger > *:nth-child(6) {
+  animation-delay: 150ms;
+}
+dialog.sheet[open] .stagger > *:nth-child(n + 7) {
+  animation-delay: 180ms;
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.94);
+  }
+}
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes backdrop-out {
+  to {
+    opacity: 0;
+  }
+}
+@media (max-width: 639px) {
+  dialog.sheet {
+    width: 100%;
+    max-width: none;
+    margin: auto 0 0;
+    border-radius: 1.75rem 1.75rem 0 0;
+    border-bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    max-height: 88dvh;
+  }
+  dialog.sheet[open] {
+    animation: sheet-up 440ms var(--ease-spring) both;
+  }
+  dialog.sheet.closing {
+    animation: sheet-down 220ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes sheet-down {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+/* Appui long en cours : l'élément s'enfonce sous le doigt (façon Haptic Touch), puis rebondit
+   quand le menu s'ouvre. */
+[data-pressing] {
+  transform: scale(0.94);
+  transition: transform 450ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes long-press-pop {
+  0% {
+    transform: scale(0.94);
+  }
+  55% {
+    transform: scale(1.03);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+[data-popped] {
+  animation: long-press-pop 320ms var(--ease-spring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.sheet[open],
+  dialog.sheet.closing,
+  dialog.sheet[open] .stagger > * {
+    animation-name: fade-only;
+  }
+  dialog.sheet.closing {
+    animation-name: fade-out-only;
+  }
+  [data-pressing],
+  [data-popped] {
+    transform: none;
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-in,
+  .rise-in,
+  .cover-in,
+  .sheet-in {
+    animation: fade-only 150ms ease-out both;
+  }
+  .sheet-out {
+    animation: fade-out-only 150ms ease-out both;
+  }
+  .heart-pop,
+  .heart-burst {
+    animation: none;
+  }
+  .press:active {
+    transform: none;
+  }
+  .coverflow-item {
+    transform: none;
+  }
+}
+@keyframes fade-only {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out-only {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Lecteur plein écran : halos de pochette qui dérivent (un cycle de ~40 s), lueurs, grain. */
+.fs-halo {
+  transform-origin: center;
+  will-change: transform;
+}
+.fs-halo-a {
+  animation: fs-drift-a 38s ease-in-out infinite alternate;
+}
+.fs-halo-b {
+  animation: fs-drift-b 46s ease-in-out infinite alternate;
+}
+@keyframes fs-drift-a {
+  from {
+    transform: scale(2.1) translate(0, 0) rotate(0deg);
+  }
+  to {
+    transform: scale(2.35) translate(6%, 4%) rotate(8deg);
+  }
+}
+@keyframes fs-drift-b {
+  from {
+    transform: scale(2.2) translate(0, 0) rotate(180deg);
+  }
+  to {
+    transform: scale(2) translate(-5%, -6%) rotate(168deg);
+  }
+}
+.fs-glow {
+  background:
+    radial-gradient(
+      55% 45% at 22% 30%,
+      color-mix(in oklch, var(--color-accent) 38%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(50% 50% at 88% 88%, oklch(0.45 0.2 300 / 0.42), transparent 70%),
+    radial-gradient(
+      40% 35% at 75% 12%,
+      color-mix(in oklch, var(--color-accent) 16%, transparent),
+      transparent 70%
+    );
+  mix-blend-mode: screen;
+  transition: background 900ms ease-out;
+}
+.fs-grain {
+  opacity: 0.07;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+@media (prefers-reduced-motion: reduce) {
+  .fs-halo-a {
+    animation: none;
+    transform: scale(2.1);
+  }
+  .fs-halo-b {
+    animation: none;
+    transform: scale(2.2) rotate(180deg);
+  }
+}
+
+/* Karaoké : la ligne se remplit de couleur au fil du chant (--fill de 0 à 100 %). */
+.karaoke-line {
+  background: linear-gradient(
+    90deg,
+    var(--color-pink-300) 0%,
+    var(--color-pink-300) var(--fill, 0%),
+    oklch(1 0 0 / 0.92) var(--fill, 0%),
+    oklch(1 0 0 / 0.92) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: rise-in 280ms var(--ease-out-soft) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .karaoke-line {
+    animation: none;
+  }
+}

@@ -1,0 +1,74 @@
+# Caddy écoute en HTTP sur :80 à l'intérieur du réseau Docker.
+# Le TLS est terminé par Cloudflare (Tunnel) : cloudflared → http://caddy:80.
+{
+	admin off
+	auto_https off
+	servers {
+		# Seuls cloudflared et le réseau Docker parlent à Caddy : IP client lue dans CF-Connecting-IP,
+		# que Cloudflare pose lui-même (il écrase la valeur envoyée par le client). Jamais
+		# X-Forwarded-For : Cloudflare le complète sans le remplacer, le client en choisit le début.
+		trusted_proxies static private_ranges
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
+:80 {
+	encode zstd gzip
+
+	header {
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://i.ytimg.com https://*.googleusercontent.com https://*.ggpht.com; media-src 'self' blob:; connect-src 'self'; font-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+		Strict-Transport-Security "max-age=31536000"
+		X-Robots-Tag "noindex, nofollow, noarchive"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+	}
+
+	handle /robots.txt {
+		respond "User-agent: *
+Disallow: /
+" 200
+	}
+
+	handle /api/* {
+		# Taille des requêtes : 20 Mo pour les images envoyées, bien moins pour les journaux client.
+		@client_log path /api/client-log
+		request_body @client_log {
+			max_size 64KB
+		}
+		request_body {
+			max_size 20MB
+		}
+		reverse_proxy api:8000 {
+			# SSE : pas de mise en tampon.
+			flush_interval -1
+			# L'IP vue par l'API est celle que Caddy a établie (CF-Connecting-IP posé par
+			# Cloudflare), jamais un X-Forwarded-For fourni par le client : sinon les limites
+			# par adresse (connexion, jumelage) se contournent en changeant d'en-tête.
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	# Fichiers audio et pochettes : uniquement pour une session valide.
+	# Caddy gère Range / 206 / ETag nativement, l'API ne lit jamais d'octet audio.
+	handle_path /media/* {
+		forward_auth api:8000 {
+			uri /api/auth/check
+		}
+		root * /data/media
+		header Cache-Control "private, max-age=31536000, immutable"
+		file_server
+	}
+
+	handle {
+		root * /srv
+		@immutable path /assets/*
+		header @immutable Cache-Control "public, max-age=31536000, immutable"
+		@revalidate path / /index.html /sw.js /manifest.webmanifest /registerSW.js
+		header @revalidate Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

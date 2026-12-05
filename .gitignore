@@ -1,0 +1,37 @@
+.dev-data/
+.env
+.env.dev
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.pyc
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+# Rendus du banc : seuls REPORT.md et metrics.json sont versionnés.
+test-renders/*/
+test-renders/index.json
+frontend/test-results/
+frontend/playwright-report/
+.DS_Store
+.docker-data/
+frontend/dist-e2e/
+
+# --- Données locales et secrets : jamais versionnés ---
+# Réglages et sessions locales de Claude Code.
+.claude/
+# Dossier de prod par défaut (base, musique, clé VAPID, cookies YouTube).
+/data/
+# Archives de sauvegarde (empreintes des mots de passe, clé VAPID).
+/backups/
+# Secrets (jeton du tunnel Cloudflare…) : seul le .gitignore du dossier est versionné.
+/secrets/*
+!/secrets/.gitignore
+# Toute variante locale de .env ; seuls les modèles *.example sont versionnés.
+.env.*
+!.env.example
+!.env.dev.example
+# Clés et cookies égarés hors des dossiers ci-dessus.
+*.pem
+*cookies*.txt

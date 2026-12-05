@@ -1,0 +1,47 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open …
+        2. Play …
+        3. …
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Automix / transitions
+        - Playback
+        - Search / downloads
+        - Library / playlists
+        - Offline / PWA
+        - TV casting
+        - Listen together
+        - Accounts / invitations
+        - Deployment
+        - Other
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      placeholder: iPhone 15, iOS 19, installed app / Firefox 150 on Linux
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >
+        Relevant lines from `make logs` or `<data>/logs/musix.log` (each response has an
+        `X-Request-ID` header). Remove anything private: domains, usernames, emails.
+      render: text

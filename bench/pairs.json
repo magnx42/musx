@@ -1,0 +1,139 @@
+{
+ "pairs": [
+  {
+   "id": "01m-bohemian-rhapsody--levitating",
+   "a": 18,
+   "b": 12
+  },
+  {
+   "id": "02m-levitating--someone-like-you",
+   "a": 12,
+   "b": 15
+  },
+  {
+   "id": "03m-someone-like-you--blinding-lights",
+   "a": 15,
+   "b": 11
+  },
+  {
+   "id": "04m-blinding-lights--california-love-avec-roger-t",
+   "a": 11,
+   "b": 10
+  },
+  {
+   "id": "05m-california-love-avec-roger-t--still-d-r-e-avec-snoop-dogg",
+   "a": 10,
+   "b": 9
+  },
+  {
+   "id": "06m-still-d-r-e-avec-snoop-dogg--montoya",
+   "a": 9,
+   "b": 1
+  },
+  {
+   "id": "07m-montoya--bangarang-avec-sirah",
+   "a": 1,
+   "b": 19
+  },
+  {
+   "id": "08m-bangarang-avec-sirah--africa",
+   "a": 19,
+   "b": 17
+  },
+  {
+   "id": "09m-africa--do-i-wanna-know",
+   "a": 17,
+   "b": 20
+  },
+  {
+   "id": "10m-do-i-wanna-know--jet-ski",
+   "a": 20,
+   "b": 5
+  },
+  {
+   "id": "11m-jet-ski--back-in-black",
+   "a": 5,
+   "b": 13
+  },
+  {
+   "id": "12m-back-in-black--music-sounds-better-with-you",
+   "a": 13,
+   "b": 8
+  },
+  {
+   "id": "13m-music-sounds-better-with-you--another-one-bites-the-dust",
+   "a": 8,
+   "b": 14
+  },
+  {
+   "id": "14m-another-one-bites-the-dust--macaroni-avec-ninho",
+   "a": 14,
+   "b": 22
+  },
+  {
+   "id": "15m-macaroni-avec-ninho--time",
+   "a": 22,
+   "b": 16
+  },
+  {
+   "id": "16c-levitating--bangarang-avec-sirah",
+   "a": 12,
+   "b": 19
+  },
+  {
+   "id": "17c-levitating--another-one-bites-the-dust",
+   "a": 12,
+   "b": 14
+  },
+  {
+   "id": "18c-someone-like-you--montoya",
+   "a": 15,
+   "b": 1
+  },
+  {
+   "id": "19c-someone-like-you--celibataire-polygame",
+   "a": 15,
+   "b": 23
+  },
+  {
+   "id": "20c-blinding-lights--california-love-avec-roger-t",
+   "a": 11,
+   "b": 10
+  },
+  {
+   "id": "21c-blinding-lights--africa",
+   "a": 11,
+   "b": 17
+  },
+  {
+   "id": "22c-california-love-avec-roger-t--still-d-r-e-avec-snoop-dogg",
+   "a": 10,
+   "b": 9
+  },
+  {
+   "id": "23c-california-love-avec-roger-t--africa",
+   "a": 10,
+   "b": 17
+  },
+  {
+   "id": "24c-still-d-r-e-avec-snoop-dogg--africa",
+   "a": 9,
+   "b": 17
+  },
+  {
+   "id": "25c-still-d-r-e-avec-snoop-dogg--back-in-black",
+   "a": 9,
+   "b": 13
+  },
+  {
+   "id": "26c-montoya--jet-ski",
+   "a": 1,
+   "b": 5
+  },
+  {
+   "id": "27c-montoya--music-sounds-better-with-you",
+   "a": 1,
+   "b": 8
+  }
+ ]
+}

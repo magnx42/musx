@@ -1,0 +1,29 @@
+# Jeu de test du banc d'essai automix.
+# reference_bpm : valeurs publiques courantes, NON vérifiées (de mémoire) ; elles servent à
+# repérer les erreurs grossières (moitié / double), pas à juger au BPM près.
+tracks:
+  # --- Rap et afro français ----------------------------------------------------------------
+  - { query: "Meryl EDF Riddim Remix", category: "rap / afro FR" }
+  - { query: "T-Jy La vie que je mérite", category: "rap / afro FR" }
+  - { query: "DJ Ramses Montoya", category: "rap / afro FR" }
+  - { query: "Shannon Leto Bouge", category: "rap / afro FR" }
+  # --- House / techno 120-128 -------------------------------------------------------------------
+  - { query: "Avicii Levels", category: "house 120-128", reference_bpm: 126 }
+  - { query: "Daft Punk One More Time", category: "house 120-128", reference_bpm: 123 }
+  - { query: "Stardust Music Sounds Better With You", category: "house 120-128", reference_bpm: 124 }
+  # --- Hip-hop 85-95 ------------------------------------------------------------------------------
+  - { query: "Dr. Dre Still D.R.E.", category: "hip-hop 85-95", reference_bpm: 93 }
+  - { query: "2Pac California Love", category: "hip-hop 85-95", reference_bpm: 92 }
+  # --- Pop récente ------------------------------------------------------------------------------
+  - { query: "The Weeknd Blinding Lights", category: "pop récente / demi-double", reference_bpm: 171 }
+  - { query: "Dua Lipa Levitating", category: "pop récente", reference_bpm: 103 }
+  # --- Rock, batteur ----------------------------------------------------------------------------
+  - { query: "AC/DC Back In Black", category: "rock batteur", reference_bpm: 94 }
+  - { query: "Queen Another One Bites the Dust", category: "rock batteur", reference_bpm: 110 }
+  # --- Cas particuliers -------------------------------------------------------------------------
+  - { query: "Adele Someone Like You", category: "ballade piano-voix (sans beat marqué)" }
+  - { query: "Pink Floyd Time", category: "longue intro" }
+  - { query: "Queen Bohemian Rhapsody", category: "changement de tempo" }
+  - { query: "Toto Africa", category: "loudness : master années 80", reference_bpm: 93 }
+  - { query: "Skrillex Bangarang", category: "loudness : master moderne fort", reference_bpm: 110 }
+  - { query: "Arctic Monkeys Do I Wanna Know", category: "demi-double (85 ↔ 171)", reference_bpm: 85 }

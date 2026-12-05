@@ -1,0 +1,95 @@
+# musix : stack de production (et de test local via `make up`).
+name: musix
+
+x-backend: &backend
+  image: musix-backend:latest
+  platform: linux/amd64
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    MUSIX_ENV: prod
+    MUSIX_DATA_DIR: /data
+    MUSIX_REDIS_URL: redis://redis:6379/0
+  volumes:
+    - ${MUSIX_DATA_PATH:-./data}:/data
+  depends_on:
+    redis:
+      condition: service_healthy
+  networks: [internal]
+  # Aucun droit noyau superflu : un ffmpeg ou un yt-dlp compromis reste enfermé (uid 10001).
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "60", "1", "--appendonly", "no"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+      start_interval: 1s
+    networks: [internal]
+
+  api:
+    <<: *backend
+    # Seule l'API construit l'image ; le worker réutilise la même.
+    build:
+      context: ./backend
+      platforms: [linux/amd64]
+
+  worker:
+    <<: *backend
+    pull_policy: never
+    command: ["arq", "musix.worker.settings.WorkerSettings"]
+    healthcheck:
+      disable: true
+    depends_on:
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
+  caddy:
+    build:
+      context: ./frontend
+    image: musix-web:latest
+    restart: unless-stopped
+    # Seul droit gardé : écouter sur le port 80.
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      # En prod, le tunnel suffit : laisse MUSIX_HTTP_BIND sur 127.0.0.1.
+      - "${MUSIX_HTTP_BIND:-127.0.0.1}:${MUSIX_HTTP_PORT:-8088}:80"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${MUSIX_DATA_PATH:-./data}/media:/data/media:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [internal]
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run", "--token-file", "/run/secrets/cloudflared_token"]
+    secrets: [cloudflared_token]
+    depends_on: [caddy]
+    networks: [internal]
+
+secrets:
+  cloudflared_token:
+    file: ${MUSIX_CLOUDFLARED_TOKEN_FILE:-./secrets/cloudflared_token}
+
+volumes:
+  redis-data:
+
+networks:
+  internal:

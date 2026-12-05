@@ -1,0 +1,103 @@
+[project]
+name = "musix"
+version = "0.1.0"
+description = "Self-hosted music player with a DJ-style automix"
+license = "AGPL-3.0-or-later"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "alembic>=1.20.1",
+    "argon2-cffi>=25.1.0",
+    "arq>=0.28.0",
+    "beat-this>=1.1.0",
+    "essentia==2.1b6.dev1389",
+    "fastapi>=0.165.1",
+    "httpx>=0.29.0",
+    "mutagen>=1.48.1",
+    "numpy>=2.5.5",
+    "pillow>=13.0.0",
+    "pydantic-settings>=2.16.4",
+    "python-multipart>=0.0.34",
+    "pywebpush>=2.5.0",
+    "redis>=5",
+    "soxr>=1.2.0",
+    "sqlalchemy>=2.1",
+    "torch>=2.15.0",
+    "torchaudio>=2.11.1",
+    "typer>=0.29.3",
+    "uvicorn[standard]>=0.55.0",
+    "ytmusicapi>=1.12.4",
+]
+
+[project.scripts]
+musix = "musix.cli:app"
+
+# torch / torchaudio (dépendances de beat_this) : roues CPU sous Linux (l'image Docker),
+# sans les Go de CUDA ; PyPI par défaut ailleurs (macOS en dev).
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchaudio = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/musix"]
+
+[dependency-groups]
+dev = [
+    "fakeredis>=2.41.0",
+    "httpx2>=2.17.1",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pyyaml>=6.0.4",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+src = ["src", "tests"]
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "RUF", "S", "PT", "RET", "ARG", "PTH", "TID", "ASYNC"]
+# ASYNC240 : petites opérations fichiers locales (mkdir, lecture d'un JSON) ; le gros des E/S
+# passe par des sous-processus ffmpeg/yt-dlp qui ne bloquent pas la boucle.
+ignore = ["S101", "ASYNC240"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "ARG001"]
+"alembic/**" = ["N999"]
+
+[tool.mypy]
+strict = true
+python_version = "3.13"
+mypy_path = "src"
+files = ["src", "tests"]
+plugins = ["pydantic.mypy"]
+warn_unreachable = true
+
+[[tool.mypy.overrides]]
+# mutagen n'est que partiellement annoté : exception confinée au module qui l'enveloppe.
+module = ["musix.media.tagging"]
+disallow_untyped_calls = false
+warn_unreachable = false
+
+[[tool.mypy.overrides]]
+module = ["arq.*", "fakeredis.*", "essentia.*", "beat_this.*", "pywebpush.*", "py_vapid.*", "soxr.*", "torchaudio.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra --strict-markers"
+# Toute dépréciation émise depuis notre code fait échouer les tests.
+filterwarnings = ["error::DeprecationWarning:musix"]

@@ -1,0 +1,6 @@
+:80 {
+	root * /srv
+	header X-Robots-Tag "noindex, nofollow"
+	header Cache-Control "no-cache"
+	file_server
+}

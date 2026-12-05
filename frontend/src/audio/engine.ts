@@ -1,0 +1,887 @@
+import { t } from '@/lib/i18n'
+import type { Track } from '@/lib/types'
+
+import { Deck } from './deck'
+import {
+  expectedBPosition,
+  gridRate,
+  localPlan,
+  nextBarAfter,
+  median,
+  phaseCorrectedRate,
+  planAfterSeek,
+  scheduleAutomation,
+  type MixPlan,
+} from './mixplan'
+import { scheduleAt, type Scheduled } from './scheduler'
+import {
+  chooseSide,
+  clampToSide,
+  detectEngine,
+  profileFor,
+  type RateSide,
+  type StretchEngine,
+} from './stretch'
+import { usefulEnd, usefulStart, type TransitionSettings } from './transition'
+
+export interface EngineEvents {
+  /** Le morceau suivant a pris la main (transition automatique). */
+  onAdvance: (track: Track) => void
+  /** Fin du dernier morceau, rien à enchaîner. */
+  onEnded: () => void
+  onPlayingChange: (playing: boolean) => void
+  onError: (track: Track | null, message: string) => void
+  /** Retard du déclencheur de transition (diagnostic, affiché par le mode debug). */
+  onTransitionFired?: (lateBySeconds: number, plan: MixPlan) => void
+}
+
+/** Instantané pour le mode debug mix. */
+export interface EngineDebug {
+  plan: MixPlan | null
+  /** Plan de la transition en cours (null hors transition). */
+  active: MixPlan | null
+  transitionStart: number | null
+  contextTime: number
+  aTrack: Track | null
+  bTrack: Track | null
+  aPosition: number
+  bPosition: number
+  /** Écart de phase filtré (ms, positif = B en avance), pendant un beatmatch. */
+  phaseErrorMs: number | null
+  bRate: number
+  aRate: number
+  lateMs: number | null
+  /** Index (0/1) des decks de A et B (banc d'essai : quel enregistrement isolé est lequel). */
+  aDeckIndex: number
+  bDeckIndex: number
+  /** Moteur de time-stretch détecté (latence compensée, vitesse continue ou figée). */
+  stretch: StretchEngine
+}
+
+const SKIP_FADE_S = 0.06
+const START_FADE_S = 0.03
+const SEEK_MUTE_S = 0.02
+const SEEK_TIMEOUT_MS = 3000
+/** Pré-lecture de B (muet) avant la transition : la correction de phase converge avant qu'il
+ * ne soit audible. Limitée par la place disponible avant son point d'entrée. */
+const PREROLL_S = 1.5
+const PHASE_TICK_MS = 40
+const PHASE_WINDOW = 7
+/** Safari : écart de phase au-delà duquel le mix beatmatché se replie en echo out (D-047). */
+const FIXED_RATE_MAX_PHASE_ERROR_S = 0.04
+/** Étirement cumulé maximal (Safari : A garde la vitesse du mix précédent). Au-delà, fondu simple. */
+const MAX_CHAINED_STRETCH = 0.12
+
+interface RunningTransition {
+  plan: MixPlan
+  t0: number
+  a: Deck
+  b: Deck
+  /** Durées réelles = durées du plan × scale (A joué à la vitesse 1/scale). */
+  scale: number
+}
+
+/**
+ * Moteur à deux decks. Toute la planification se fait sur l'horloge `AudioContext.currentTime`
+ * (jamais sur setTimeout), ce qui tient écran verrouillé (spike S1).
+ *
+ * Une transition = un plan (serveur en automix, local sinon) : à l'instant T0, A est à `a_start`
+ * et B à `b_start` ; B joue à `tempo_ratio` ; les automations des deux decks partent de T0.
+ */
+export class AudioEngine {
+  private context: AudioContext | null = null
+  private master: GainNode | null = null
+  private output: AudioNode | null = null
+  /** Incrémenté à chaque transition : invalide les repositionnements de B encore en attente. */
+  private transitionToken = 0
+  private decks: [Deck, Deck] | null = null
+  private activeIndex: 0 | 1 = 0
+  private nextTrack: Track | null = null
+  private nextPlan: MixPlan | null = null
+  private prepared: Promise<void> | null = null
+  private armed: Scheduled | null = null
+  private fading: { deck: Deck; until: number; cleanup: Scheduled } | null = null
+  private running: RunningTransition | null = null
+  private phaseLoop: number | undefined
+  private tempoReturn: number | undefined
+  private phaseErrors: number[] = []
+  private generation = 0
+  private seekGeneration = 0
+  private lastLateMs: number | null = null
+  private settings: TransitionSettings = { mode: 'crossfade', crossfadeSeconds: 6, maxTransitionSeconds: 12 }
+  /** Comportement mesuré du time-stretch de ce navigateur (D-047). */
+  private stretch = profileFor(detectEngine(navigator.userAgent, navigator.maxTouchPoints))
+  private volume = 1
+  private muted = false
+  private readonly events: EngineEvents
+
+  constructor(events: EngineEvents) {
+    this.events = events
+  }
+
+  /** À appeler dans un geste utilisateur (iOS n'autorise l'audio qu'ainsi). */
+  /**
+   * iOS : un son lancé plus tard que le geste (le temps de télécharger un morceau, ~10 s) n'est
+   * autorisé que sur un élément déjà joué après un geste. Au toucher, on fait jouer un court
+   * silence aux decks encore vierges : la lecture différée passera.
+   */
+  unlock() {
+    this.ensureContext()
+    for (const deck of this.decks ?? []) {
+      const element = deck.element
+      if (element.src && !isSilent(element.src)) continue // déjà utilisé : autorisé
+      element.src = silentWav()
+      void element
+        .play()
+        .then(() => {
+          element.pause()
+        })
+        .catch(() => undefined)
+    }
+  }
+
+  /** Lecture par extraits PCM via Web Audio (D-055), sans élément <audio>. */
+  bufferPlayback = false
+
+  /**
+   * Pour les appareils dont l'élément <audio> ne charge rien (certaines télés) : à appeler avant
+   * le premier son. Pas de time-stretch dans ce mode (la vitesse changerait la hauteur).
+   */
+  useBufferPlayback() {
+    if (this.bufferPlayback) return
+    if (this.decks) throw new Error('mode de lecture à choisir avant le premier son')
+    this.bufferPlayback = true
+    this.stretch = { engine: 'other', latency: () => 0, continuousRate: false }
+  }
+
+  /** État brut des lecteurs, pour diagnostiquer un appareil à distance (télé). */
+  diagnostics(): Record<string, unknown> {
+    return {
+      context: this.context?.state ?? 'absent',
+      active: this.activeIndex,
+      decks: (this.decks ?? []).map((deck) => {
+        const element = deck.element
+        return {
+          track: deck.track?.id ?? null,
+          src: element.src.slice(-40),
+          paused: element.paused,
+          time: Math.round(element.currentTime * 10) / 10,
+          ready: element.readyState,
+          network: element.networkState,
+          error: element.error?.code ?? null,
+        }
+      }),
+    }
+  }
+
+  ensureContext(): AudioContext {
+    if (this.context) {
+      if (this.context.state !== 'running') void this.context.resume()
+      return this.context
+    }
+    const audioSession = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
+    if (audioSession) {
+      try {
+        // Safari : la musique continue même bouton silencieux activé, comme une vraie app.
+        audioSession.type = 'playback'
+      } catch {
+        // non supporté
+      }
+    }
+    const context = new AudioContext({ latencyHint: 'playback' })
+    const master = context.createGain()
+    // Limiteur doux : filet de sécurité contre l'écrêtage pendant les superpositions.
+    const limiter = context.createDynamicsCompressor()
+    limiter.threshold.value = -1.5
+    limiter.knee.value = 0
+    limiter.ratio.value = 20
+    limiter.attack.value = 0.003
+    limiter.release.value = 0.15
+    master.connect(limiter).connect(context.destination)
+    this.context = context
+    this.master = master
+    this.output = limiter
+    this.decks = [
+      new Deck(context, master, 'A', this.bufferPlayback),
+      new Deck(context, master, 'B', this.bufferPlayback),
+    ]
+    for (const deck of this.decks) this.watch(deck)
+    this.applyVolume()
+    return context
+  }
+
+  get ready(): boolean {
+    return this.context !== null
+  }
+
+  private get active(): Deck | null {
+    return this.decks ? this.decks[this.activeIndex] : null
+  }
+
+  private get inactive(): Deck | null {
+    return this.decks ? this.decks[this.activeIndex === 0 ? 1 : 0] : null
+  }
+
+  get current(): Track | null {
+    return this.active?.track ?? null
+  }
+
+  get position(): number {
+    return this.active?.position ?? 0
+  }
+
+  /** Transition d'automix en cours (deux morceaux mélangés) : ne pas y toucher. */
+  get mixing(): boolean {
+    return this.running !== null
+  }
+
+  get playing(): boolean {
+    return this.active?.playing ?? false
+  }
+
+  get audioContext(): AudioContext | null {
+    return this.context
+  }
+
+  /** Bus master (mode debug, capture du banc d'essai). */
+  get masterNode(): GainNode | null {
+    return this.master
+  }
+
+  /** Banc d'essai : sortie finale (après limiteur) et decks isolés (avant leur gain). */
+  benchTaps(): {
+    output: AudioNode
+    decks: [AudioNode, AudioNode]
+    elements: [Deck['element'], Deck['element']]
+  } | null {
+    if (!this.output || !this.decks) return null
+    return {
+      output: this.output,
+      // Avant l'EQ et les filtres de transition : le moment d'une frappe ne change pas, mais elle
+      // reste nette (un passe-bas à 350 Hz la rendait molle et faussait la re-détection).
+      decks: [this.decks[0].normalization, this.decks[1].normalization],
+      elements: [this.decks[0].element, this.decks[1].element],
+    }
+  }
+
+  debug(): EngineDebug {
+    const running = this.running
+    const a = running?.a ?? this.active
+    const b = running?.b ?? this.inactive
+    return {
+      plan: this.nextPlan,
+      active: running?.plan ?? null,
+      transitionStart: running?.t0 ?? null,
+      contextTime: this.context?.currentTime ?? 0,
+      aTrack: a?.track ?? null,
+      bTrack: b?.track ?? null,
+      aPosition: a?.position ?? 0,
+      bPosition: b?.position ?? 0,
+      phaseErrorMs: this.phaseErrors.length ? Math.round(median(this.phaseErrors) * 10000) / 10 : null,
+      bRate: b?.element.playbackRate ?? 1,
+      aRate: a?.element.playbackRate ?? 1,
+      lateMs: this.lastLateMs,
+      aDeckIndex: a && this.decks ? this.decks.indexOf(a) : -1,
+      bDeckIndex: b && this.decks ? this.decks.indexOf(b) : -1,
+      stretch: this.stretch.engine,
+    }
+  }
+
+  setSettings(settings: TransitionSettings) {
+    this.settings = settings
+    this.arm()
+  }
+
+  setVolume(volume: number, muted: boolean) {
+    this.volume = Math.max(0, Math.min(1, volume))
+    this.muted = muted
+    this.applyVolume()
+  }
+
+  private applyVolume() {
+    if (!this.master || !this.context) return
+    // Courbe perceptive (le curseur linéaire sonne plus naturel au carré).
+    const target = this.muted ? 0 : this.volume ** 2
+    this.master.gain.setTargetAtTime(target, this.context.currentTime, 0.02)
+  }
+
+  /** Lance un morceau (clic, saut, reprise). Interrompt proprement toute transition en cours. */
+  async playTrack(track: Track, position?: number, autoplay = true): Promise<void> {
+    this.ensureContext()
+    const generation = ++this.generation
+    this.disarm()
+    this.finishTransition()
+    // Morceau lancé à la main : il part à sa vitesse d'origine, aucun retour au tempo en cours.
+    window.clearInterval(this.tempoReturn)
+    const outgoing = this.active
+    const incoming = this.inactive
+    if (!incoming || !this.context) return
+    if (outgoing?.track) {
+      // Même mécanisme qu'une transition : le deck sortant s'éteint puis se libère, et le
+      // préchargement du suivant attend qu'il soit libre (sinon on effacerait le préchargé).
+      const context = this.context
+      outgoing.rampGain(0, SKIP_FADE_S)
+      this.fading = {
+        deck: outgoing,
+        until: context.currentTime + SKIP_FADE_S,
+        cleanup: scheduleAt(context, context.currentTime + SKIP_FADE_S + 0.04, () => {
+          this.finishTransition()
+        }),
+      }
+    }
+    this.activeIndex = this.activeIndex === 0 ? 1 : 0
+    this.prepared = null
+    try {
+      await incoming.load(track, position ?? usefulStart(track))
+      if (generation !== this.generation) return
+      incoming.setGain(0)
+      if (autoplay) {
+        await incoming.play()
+        if (generation !== this.generation) return
+        incoming.rampGain(1, START_FADE_S)
+      } else {
+        incoming.setGain(1)
+      }
+      this.events.onPlayingChange(autoplay)
+      this.prepareNext()
+      this.arm()
+    } catch (error) {
+      if (generation !== this.generation) return
+      this.events.onError(
+        track,
+        error instanceof Error ? error.message : t('Lecture impossible', 'Playback failed'),
+      )
+    }
+  }
+
+  async resume(): Promise<void> {
+    const deck = this.active
+    if (!deck?.track) return
+    this.ensureContext()
+    await deck.play()
+    deck.rampGain(1, START_FADE_S)
+    this.events.onPlayingChange(true)
+    this.arm()
+  }
+
+  pause() {
+    this.disarm()
+    this.finishTransition()
+    this.active?.pause()
+    this.events.onPlayingChange(false)
+  }
+
+  /**
+   * Seek sans « traîne » : pendant qu'il va chercher la nouvelle position, le navigateur continue
+   * de jouer son tampon (0,5 à 1 s sur Safari iOS). On coupe le deck en 20 ms, on attend `seeked`,
+   * puis on remonte en 30 ms : on n'entend jamais l'ancienne position.
+   */
+  seek(seconds: number) {
+    const deck = this.active
+    if (!deck?.track) return
+    this.disarm()
+    this.finishTransition()
+    const generation = ++this.seekGeneration
+    const target = Math.max(0, Math.min(seconds, deck.track.duration_s - 0.05))
+    const wasPlaying = deck.playing
+    if (wasPlaying) deck.rampGain(0, SEEK_MUTE_S)
+    const element = deck.element
+    let restored = false
+    const restore = () => {
+      if (restored) return
+      restored = true
+      element.removeEventListener('seeked', restore)
+      window.clearTimeout(fallback)
+      // Un seek plus récent a pris le relais : c'est lui qui rétablira le son.
+      if (generation !== this.seekGeneration || deck !== this.active) return
+      if (wasPlaying) deck.rampGain(1, START_FADE_S)
+      this.arm()
+    }
+    // Filet de sécurité si `seeked` n'arrivait jamais (réseau coupé) : on ne reste pas muet.
+    const fallback = window.setTimeout(restore, SEEK_TIMEOUT_MS)
+    element.addEventListener('seeked', restore)
+    window.setTimeout(
+      () => {
+        if (generation === this.seekGeneration) element.currentTime = target
+      },
+      wasPlaying ? SEEK_MUTE_S * 1000 : 0,
+    )
+  }
+
+  /** Morceau à enchaîner automatiquement, et son plan (null : plan local gapless/crossfade). */
+  setNext(track: Track | null, plan: MixPlan | null = null) {
+    const changed = track?.id !== this.nextTrack?.id
+    this.nextTrack = track
+    this.nextPlan = plan
+    if (changed) {
+      this.prepared = null
+      this.prepareNext()
+    } else {
+      // Le plan est arrivé après le préchargement : on place B à son point d'entrée.
+      this.positionPrepared(this.entryPosition())
+      // Analyse arrivée après le préchargement : niveau normalisé (B est encore muet).
+      const deck = this.inactive
+      if (track && deck?.track?.id === track.id && !deck.playing) deck.setNormalization(track.gain_db ?? 0)
+    }
+    this.arm()
+  }
+
+  /**
+   * Où précharger B : à son point d'entrée prévu (moins la pré-lecture muette du beatmatch).
+   * Sinon, au moment du mix, l'élément doit sauter dans le fichier (1 à 2 s sur iPhone en
+   * Wi-Fi quand l'entrée est à 16 s) et B démarre en retard.
+   */
+  private entryPosition(): number {
+    const next = this.nextTrack
+    if (!next) return 0
+    const plan = this.settings.mode === 'automix' ? this.nextPlan : null
+    if (!plan) return usefulStart(next)
+    const preroll = plan.beatmatch ? PREROLL_S * plan.tempo_ratio * this.activeRate() : 0
+    return Math.max(usefulStart(next), plan.b_start - preroll)
+  }
+
+  /** Repositionne le deck préchargé (à l'arrêt) : le navigateur bufferise d'avance. */
+  private positionPrepared(position: number) {
+    const deck = this.inactive
+    const next = this.nextTrack
+    const prepared = this.prepared
+    if (!deck || !next || !prepared) return
+    const token = this.transitionToken
+    void prepared.then(() => {
+      // Une transition a démarré entre-temps : elle a placé B elle-même, on n'y touche plus
+      // (constaté au banc : ce rappel replaçait B 1,7 s trop loin pendant son démarrage).
+      if (token !== this.transitionToken) return
+      if (this.nextTrack?.id !== next.id || deck.playing || this.running) return
+      if (Math.abs(deck.position - position) > 0.05) deck.element.currentTime = position
+    })
+  }
+
+  stop() {
+    this.generation++
+    this.disarm()
+    this.finishTransition()
+    for (const deck of this.decks ?? []) deck.unload()
+    this.events.onPlayingChange(false)
+  }
+
+  /** Libère tout (decks, contexte audio) : le moteur ne doit plus jamais sonner. */
+  dispose() {
+    this.stop()
+    void this.context?.close()
+    this.context = null
+    this.decks = null
+    this.master = null
+    this.output = null
+  }
+
+  // --- Interne ----------------------------------------------------------------------------
+
+  private planFor(a: Track, b: Track): MixPlan {
+    // Le plan serveur ne s'applique qu'en mode automix ; sinon plan local gapless/crossfade.
+    if (this.settings.mode === 'automix' && this.nextPlan) return this.chainable(this.nextPlan)
+    return localPlan(a, b, this.settings)
+  }
+
+  /** Vitesse de lecture actuelle de A (1, sauf sur Safari après un mix : vitesse gardée). */
+  private activeRate(): number {
+    return this.active?.element.playbackRate || 1
+  }
+
+  /**
+   * Vitesse de B au début du mix : celle des grilles au point de sortie, multipliée par la vitesse
+   * actuelle de A (Safari : A peut encore jouer à la vitesse du mix précédent).
+   */
+  private incomingRate(plan: MixPlan, aRate: number): number {
+    return plan.beatmatch ? aRate * gridRate(plan, plan.a_start) : 1
+  }
+
+  /**
+   * Plan exécutable avec A à sa vitesse actuelle. Étirement cumulé trop fort (Safari, mixes
+   * successifs dans le même sens) : fondu simple au même endroit plutôt qu'un B dénaturé.
+   */
+  private chainable(plan: MixPlan): MixPlan {
+    const aRate = this.activeRate()
+    if (!plan.beatmatch || Math.abs(this.incomingRate(plan, aRate) - 1) <= MAX_CHAINED_STRETCH) return plan
+    const fade = Math.min(plan.duration, this.settings.crossfadeSeconds)
+    return planAfterSeek(plan, plan.a_start, plan.a_start + fade, fade, plan.b_start)
+  }
+
+  private prepareNext() {
+    const deck = this.inactive
+    const next = this.nextTrack
+    // Le deck inactif est occupé par la fin d'une transition : on préparera après.
+    if (!deck || !next || this.fading || this.prepared) return
+    if (deck.track?.id === next.id && deck.element.src.endsWith(next.audio_url)) {
+      this.prepared = Promise.resolve()
+      return
+    }
+    deck.setGain(0)
+    this.prepared = deck.load(next, this.entryPosition()).catch((error: unknown) => {
+      this.prepared = null
+      this.events.onError(
+        next,
+        error instanceof Error ? error.message : t('Préchargement impossible', 'Preload failed'),
+      )
+    })
+  }
+
+  private disarm() {
+    this.armed?.cancel()
+    this.armed = null
+  }
+
+  private arm() {
+    this.disarm()
+    const deck = this.active
+    const next = this.nextTrack
+    const context = this.context
+    if (!deck?.track || !next || !context || !deck.playing || this.running) return
+    const plan = this.planFor(deck.track, next)
+    // A joué à la vitesse ρ (Safari après un mix) : il atteint a_start en (a_start − pos) / ρ.
+    const aRate = deck.element.playbackRate || 1
+    const remaining = (plan.a_start - deck.position) / aRate
+    const generation = this.generation
+    if (remaining <= 0.05) {
+      // Curseur placé après le point de mix : le morceau continue d'où on l'a mis, puis
+      // s'enchaîne par un fondu court juste avant sa fin (avant : saut immédiat au suivant).
+      // Fondu simple : B part de son début (le point d'entrée du plan n'a de sens qu'avec le mix
+      // prévu), préchargé dès maintenant pour démarrer sans délai.
+      const late = planAfterSeek(
+        plan,
+        deck.position,
+        usefulEnd(deck.track),
+        this.settings.crossfadeSeconds,
+        usefulStart(next),
+      )
+      this.positionPrepared(late.b_start)
+      const wait = Math.max(0, late.a_start - deck.position) / aRate
+      if (wait <= 0.05) {
+        void this.transition(late, context.currentTime, 0, generation)
+        return
+      }
+      this.armed = scheduleAt(context, context.currentTime + wait, (lateBy) => {
+        this.armed = null
+        void this.transition(late, context.currentTime, lateBy, generation)
+      })
+      return
+    }
+    const t0 = context.currentTime + remaining
+    // Beatmatch : B démarre avant T0, muet, pour que la correction de phase converge.
+    const preroll = plan.beatmatch
+      ? Math.min(PREROLL_S, plan.b_start / this.incomingRate(plan, aRate), remaining)
+      : 0
+    this.armed = scheduleAt(context, t0 - preroll, (lateBy) => {
+      this.armed = null
+      void this.transition(plan, t0, lateBy, generation)
+    })
+  }
+
+  private async transition(plan: MixPlan, t0: number, lateBy: number, generation: number): Promise<void> {
+    const from = this.active
+    const to = this.inactive
+    const next = this.nextTrack
+    const context = this.context
+    if (!from || !to || !next || !context || generation !== this.generation) return
+    this.transitionToken++
+    const aRate = from.element.playbackRate || 1
+    const scale = 1 / aRate
+    const bRate = this.incomingRate(plan, aRate)
+    // Le son étiré ne sort pas quand currentTime l'annonce (D-047) : B vise sa position décalée
+    // de la différence de latence entre sa vitesse et celle de A.
+    const shift = plan.beatmatch ? bRate * (this.stretch.latency(bRate) - this.stretch.latency(aRate)) : 0
+    try {
+      if (!this.prepared) this.prepareNext()
+      await this.prepared
+      if (generation !== this.generation) return
+      // Position de B pour être à `b_start` pile à T0, à sa vitesse de mix.
+      const lead = Math.max(0, t0 - context.currentTime)
+      const wanted = plan.b_start + shift - lead * bRate
+      // b_start négatif (echo out) : le premier temps de B arrive moins d'une mesure après son
+      // début ; B démarre donc APRÈS T0, quand sa position 0 doit sonner.
+      const delay = !plan.beatmatch && wanted < 0 ? -wanted / bRate : 0
+      const startAt = Math.max(0, wanted)
+      if (Math.abs(to.position - startAt) > 0.03) to.element.currentTime = startAt
+      // Vitesse fixée AVANT play() : sur Safari, la changer pendant la lecture coupe le son.
+      to.setRate(bRate)
+      to.setGain(0)
+      if (plan.type === 'echo_out' && plan.bar_seconds) from.setEchoTime((plan.bar_seconds / 4) * scale)
+      if (delay > 0.02) {
+        scheduleAt(context, context.currentTime + delay, () => {
+          // Transition interrompue entre-temps (saut, pause) : B ne doit pas partir seul.
+          if (generation !== this.generation || this.running?.b !== to) return
+          to.play().catch((error: unknown) => {
+            this.events.onError(
+              next,
+              error instanceof Error ? error.message : t('Enchaînement impossible', 'Transition failed'),
+            )
+          })
+        })
+      } else {
+        await to.play()
+        if (generation !== this.generation) {
+          to.pause()
+          return
+        }
+        // Garde-fou : B doit être là où le plan l'attend (à la vitesse de mix près). Un écart de
+        // plus d'un demi-temps ne se rattrape pas par la correction de phase (±3 %).
+        const expected = plan.b_start + shift - Math.max(0, t0 - context.currentTime) * bRate
+        if (Math.abs(to.position - expected) > 0.25) to.element.currentTime = Math.max(0, expected)
+      }
+    } catch (error) {
+      this.events.onError(
+        next,
+        error instanceof Error ? error.message : t('Enchaînement impossible', 'Transition failed'),
+      )
+      return
+    }
+    const start = Math.max(t0, context.currentTime)
+    for (const automation of plan.automation_a) {
+      const param = from.param(automation.param)
+      if (param) scheduleAutomation(param, automation, start, scale)
+    }
+    for (const automation of plan.automation_b) {
+      const param = to.param(automation.param)
+      if (param) scheduleAutomation(param, automation, start, scale)
+    }
+    this.activeIndex = this.activeIndex === 0 ? 1 : 0
+    this.nextTrack = null
+    this.nextPlan = null
+    this.prepared = null
+    this.running = { plan, t0: start, a: from, b: to, scale }
+    this.lastLateMs = Math.round(lateBy * 1000)
+    this.phaseErrors = [] // sinon le debug affiche l'écart du mix précédent
+    if (plan.beatmatch) this.startPhaseLock(plan, from, to, aRate)
+    this.fading = {
+      deck: from,
+      until: start + plan.duration * scale,
+      cleanup: scheduleAt(context, start + plan.duration * scale + 0.05, () => {
+        this.finishTransition()
+      }),
+    }
+    this.events.onTransitionFired?.(lateBy, plan)
+    this.events.onAdvance(next)
+  }
+
+  /**
+   * Correction de phase continue : la position attendue de B se déduit de celle de A sur les
+   * grilles (même horloge), décalée de la latence du time-stretch ; la vitesse de base suit la
+   * pente des grilles, l'écart (filtré par une médiane) est rattrapé par de petits ajustements.
+   * Chromium : la vitesse reste d'un seul côté de 1 (la latence y saute de 19 ms). Safari : la
+   * vitesse n'est jamais modifiée pendant la lecture (coupure du son) ; l'écart est seulement
+   * mesuré (mode debug, banc d'essai).
+   */
+  private startPhaseLock(plan: MixPlan, a: Deck, b: Deck, aRate: number) {
+    this.stopPhaseLock()
+    this.phaseErrors = []
+    let side: RateSide | null = null
+    let ticks = 0
+    const stretch = this.stretch
+    this.phaseLoop = window.setInterval(() => {
+      if (!a.playing || !b.playing) return
+      const aPosition = a.position
+      const bRate = b.element.playbackRate
+      const shift = bRate * (stretch.latency(bRate) - stretch.latency(aRate))
+      this.phaseErrors.push(b.position - (expectedBPosition(plan, aPosition) + shift))
+      if (this.phaseErrors.length > PHASE_WINDOW) this.phaseErrors.shift()
+      ticks += 1
+      if (this.phaseErrors.length < 3) return
+      const error = median(this.phaseErrors)
+      if (!stretch.continuousRate) {
+        // Attendre que B tourne vraiment (WebKit : currentTime immobile au démarrage de play()).
+        if (ticks < 12) return
+        // Safari : vitesse intouchable, l'écart de départ (latence de play(), 0,1 à 0,4 s mesurés)
+        // ne se rattrape pas. Mieux vaut un echo out net qu'un chevauchement « en galop ».
+        if (Math.abs(error) > FIXED_RATE_MAX_PHASE_ERROR_S) {
+          this.stopPhaseLock()
+          this.fallBackToEchoOut(plan, a, b)
+        }
+        return
+      }
+      const base = aRate * gridRate(plan, aPosition)
+      const rate = phaseCorrectedRate(base, error)
+      if (stretch.engine === 'blink') {
+        side ??= chooseSide(base, error)
+        b.setRate(clampToSide(rate, side))
+      } else {
+        b.setRate(rate)
+      }
+    }, PHASE_TICK_MS)
+  }
+
+  /**
+   * Mix beatmatché impossible à caler (Safari) : A part en écho sur sa prochaine mesure (au moins
+   * un temps plus tard), B passe alors seul à plein volume, effets au neutre.
+   */
+  private fallBackToEchoOut(plan: MixPlan, a: Deck, b: Deck) {
+    const context = this.context
+    const running = this.running
+    if (!context || running?.a !== a || running.b !== b || !plan.bar_seconds) return
+    const now = context.currentTime
+    const bar = plan.bar_seconds * running.scale
+    const beat = bar / 4
+    const cut = nextBarAfter(running.t0, bar, now, beat)
+    const end = running.t0 + plan.duration * running.scale
+    if (cut >= end - beat) return // la fin du mix est déjà là : on le laisse finir
+    a.setEchoTime(beat)
+    for (const deck of [a, b]) {
+      for (const name of ['gain', 'echo', 'low', 'mid', 'high', 'highpass', 'lowpass']) {
+        const param = deck.param(name)
+        if (!param) continue
+        param.cancelScheduledValues(now)
+        param.setValueAtTime(param.value, now)
+      }
+    }
+    const echo = a.param('echo')
+    echo?.linearRampToValueAtTime(0.55, cut)
+    echo?.linearRampToValueAtTime(0, cut + bar)
+    a.gain.gain.setValueAtTime(a.gain.gain.value, cut - 0.05)
+    a.gain.gain.linearRampToValueAtTime(0, cut)
+    b.gain.gain.setValueAtTime(b.gain.gain.value, cut - beat / 2)
+    b.gain.gain.linearRampToValueAtTime(1, cut)
+    b.resetEffects(cut)
+    const fading = this.fading
+    if (fading?.deck === a) {
+      fading.cleanup.cancel()
+      this.fading = {
+        deck: a,
+        until: cut + bar,
+        cleanup: scheduleAt(context, cut + bar + 0.05, () => {
+          this.finishTransition()
+        }),
+      }
+    }
+  }
+
+  private stopPhaseLock() {
+    window.clearInterval(this.phaseLoop)
+    this.phaseLoop = undefined
+  }
+
+  /** Après un beatmatch, B revient progressivement à son tempo d'origine. */
+  private returnToTempo(deck: Deck, plan: MixPlan) {
+    window.clearInterval(this.tempoReturn)
+    const from = deck.element.playbackRate
+    if (!plan.tempo_return_bars || Math.abs(from - 1) < 0.001) {
+      deck.setRate(1)
+      return
+    }
+    const steps = Math.max(1, Math.round((plan.tempo_return_bars * plan.bar_seconds * 1000) / 200))
+    let step = 0
+    this.tempoReturn = window.setInterval(() => {
+      // Le deck n'est plus celui qu'on écoute (saut, morceau suivant) : surtout ne plus toucher à
+      // sa vitesse. Avant, un dernier pas partait quand même, parfois pendant le chargement du
+      // morceau suivant sur ce deck ; au banc, Chromium ignorait ensuite les vitesses de la
+      // correction de phase de ce morceau (B bloqué 30-40 ms en retard, 2 transitions sur 14).
+      if (deck !== this.active) {
+        window.clearInterval(this.tempoReturn)
+        return
+      }
+      step += 1
+      deck.setRate(from + (1 - from) * (step / steps))
+      if (step >= steps) {
+        window.clearInterval(this.tempoReturn)
+        deck.setRate(1)
+      }
+    }, 200)
+  }
+
+  /** Termine immédiatement la transition en cours (le morceau sortant s'arrête). */
+  private finishTransition() {
+    this.stopPhaseLock()
+    const running = this.running
+    this.running = null
+    const fading = this.fading
+    if (fading) {
+      this.fading = null
+      fading.cleanup.cancel()
+      fading.deck.unload()
+    }
+    const active = this.active
+    if (active?.track && this.context) {
+      active.resetEffects()
+      // Transition interrompue (pause, seek) : le morceau entrant passe au volume plein.
+      if (active.playing && active.gain.gain.value < 0.999) active.rampGain(1, START_FADE_S)
+      // Safari : changer la vitesse coupe le son ; B garde celle du mix jusqu'à sa fin (D-047).
+      if (running?.plan.beatmatch && this.stretch.continuousRate) this.returnToTempo(active, running.plan)
+    }
+    this.prepareNext()
+  }
+
+  private watch(deck: Deck) {
+    deck.element.addEventListener('ended', () => {
+      // Silence de déverrouillage iOS (unlock) : pas un vrai morceau, rien à enchaîner.
+      if (isSilent(deck.element.src)) return
+      if (deck !== this.active || this.fading) return
+      const next = this.nextTrack
+      if (next && this.armed && this.context) {
+        // La fin est arrivée avant le déclencheur (morceau sans silence final) : on enchaîne.
+        this.disarm()
+        const plan = localPlan(deck.track ?? next, next, { ...this.settings, mode: 'gapless' })
+        void this.transition(plan, this.context.currentTime, 0, this.generation)
+        return
+      }
+      this.events.onPlayingChange(false)
+      this.events.onEnded()
+    })
+    deck.element.addEventListener('error', () => {
+      if (isSilent(deck.element.src)) return
+      if (deck !== this.active || !deck.track) return
+      // Code du MediaError (1 abandon, 2 réseau, 3 décodage, 4 format non pris en charge) : certains
+      // navigateurs (télés) donnent un message vide, le code seul permet le diagnostic.
+      const error = deck.element.error
+      const codes = [
+        '',
+        t('lecture abandonnée', 'playback aborted'),
+        t('erreur réseau', 'network error'),
+        t('décodage impossible', 'decoding failed'),
+        t('format non pris en charge', 'unsupported format'),
+      ]
+      const reason = error
+        ? error.message ||
+          codes[error.code] ||
+          t(`erreur ${String(error.code)}`, `error ${String(error.code)}`)
+        : ''
+      this.events.onError(
+        deck.track,
+        `${reason || t('Fichier illisible', 'Unreadable file')}${error ? ` (code ${String(error.code)})` : ''}`,
+      )
+    })
+  }
+}
+
+let silent: string | null = null
+
+/** L'élément ne contient que le silence de déverrouillage (aucun morceau chargé). */
+function isSilent(src: string): boolean {
+  // Comparaison exacte : un futur morceau hors ligne pourrait aussi être une adresse blob:.
+  return (silent !== null && src === silent) || src.startsWith('data:')
+}
+
+/** 0,05 s de silence en WAV (adresse blob:), pour déverrouiller un élément audio sur iOS. */
+function silentWav(): string {
+  if (silent) return silent
+  const rate = 8000
+  const samples = rate / 20
+  const bytes = new Uint8Array(44 + samples * 2)
+  const view = new DataView(bytes.buffer)
+  const text = (offset: number, value: string) => {
+    for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i))
+  }
+  text(0, 'RIFF')
+  view.setUint32(4, 36 + samples * 2, true)
+  text(8, 'WAVE')
+  text(12, 'fmt ')
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, 1, true)
+  view.setUint32(24, rate, true)
+  view.setUint32(28, rate * 2, true)
+  view.setUint16(32, 2, true)
+  view.setUint16(34, 16, true)
+  text(36, 'data')
+  view.setUint32(40, samples * 2, true)
+  // Adresse blob: (et non data:) : la CSP de production n'autorise que 'self' et blob: pour
+  // les médias ; une URI data: y était bloquée et le déverrouillage iOS échouait (D-044).
+  silent = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }))
+  return silent
+}
