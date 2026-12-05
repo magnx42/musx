@@ -34,8 +34,15 @@
   /* Ressort amorti (léger dépassement) : panneaux qui montent, pochettes qui arrivent. */
   --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
 
+  /* Bords de l'écran sur iPhone (app installée, barre d'état translucide) :
+   * - en haut, iOS floute une bande sous la barre d'état : le contenu démarre plus bas ;
+   * - en bas, la zone de l'indicateur d'accueil (34 pt) est en partie rognée, sinon les onglets
+   *   flottent au-dessus d'un grand vide. Hors iPhone (zones nulles), marges minimales. */
+  --edge-top: max(calc(env(safe-area-inset-top) + 1.5rem), 0.75rem);
+  --edge-bottom: max(calc(env(safe-area-inset-bottom) - 0.875rem), 0.25rem);
+
   /* Hauteurs réservées sous le contenu (mini-lecteur + navigation mobile, lecteur desktop). */
-  --space-player-mobile: calc(9.5rem + env(safe-area-inset-bottom));
+  --space-player-mobile: calc(9.5rem + var(--edge-bottom));
   --space-player-desktop: 7.5rem;
 }
 

@@ -197,7 +197,15 @@ export class AudioEngine {
     limiter.ratio.value = 20
     limiter.attack.value = 0.003
     limiter.release.value = 0.15
-    master.connect(limiter).connect(context.destination)
+    if (import.meta.env.VITE_MUTE_AUDIO === '1') {
+      // Tests e2e : tout le graphe tourne (positions, transitions), mais rien n'atteint les
+      // haut-parleurs. Jamais défini en prod.
+      const mute = context.createGain()
+      mute.gain.value = 0
+      master.connect(limiter).connect(mute).connect(context.destination)
+    } else {
+      master.connect(limiter).connect(context.destination)
+    }
     this.context = context
     this.master = master
     this.output = limiter

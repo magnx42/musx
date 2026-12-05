@@ -144,7 +144,7 @@ export function FullscreenPlayer() {
     >
       <AmbientCover track={track} />
 
-      <div className="relative mx-auto flex h-full max-w-6xl flex-col px-5 pt-[max(env(safe-area-inset-top),1rem)] pb-[max(env(safe-area-inset-bottom),1.25rem)] md:px-8">
+      <div className="relative mx-auto flex h-full max-w-6xl flex-col px-5 pt-[var(--edge-top)] pb-[max(var(--edge-bottom),1.25rem)] md:px-8">
         <header className="flex items-center justify-between">
           <IconButton
             label={t('Fermer le lecteur', 'Close player')}

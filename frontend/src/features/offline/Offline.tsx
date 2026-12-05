@@ -96,7 +96,7 @@ export function OfflineBanner() {
   return (
     <div
       role="status"
-      className="glass-bar fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-2 border-x-0 border-t-0 px-4 py-2 pt-[max(env(safe-area-inset-top),0.5rem)] text-sm"
+      className="glass-bar fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-2 border-x-0 border-t-0 px-4 py-2 pt-[var(--edge-top)] text-sm"
     >
       <WifiOff aria-hidden="true" className="size-4 text-[var(--color-pink-300)]" />
       {t(

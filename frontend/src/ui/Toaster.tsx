@@ -16,7 +16,7 @@ export function Toaster() {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-3 top-[max(env(safe-area-inset-top),0.75rem)] z-50 flex flex-col items-center gap-2 md:top-auto md:right-6 md:bottom-24 md:left-auto md:items-end"
+      className="pointer-events-none fixed inset-x-3 top-[var(--edge-top)] z-50 flex flex-col items-center gap-2 md:top-auto md:right-6 md:bottom-24 md:left-auto md:items-end"
     >
       {toasts.map((item) => {
         const Icon = ICON[item.tone]

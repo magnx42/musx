@@ -67,7 +67,7 @@ export function Shell() {
       </a>
 
       {/* En-tête mobile : marque + compte (le reste est dans le menu). */}
-      <header className="flex items-center justify-between px-4 pt-[max(env(safe-area-inset-top),0.75rem)] md:hidden">
+      <header className="flex items-center justify-between px-4 pt-[var(--edge-top)] md:hidden">
         <div className="flex items-center gap-2">
           <Logo className="size-8" />
           <Wordmark className="text-2xl" />
@@ -101,7 +101,7 @@ export function Shell() {
       {/* Navigation mobile : verre dense, le contenu défile dessous sans jamais se lire au travers. */}
       <nav
         aria-label={t('Navigation principale', 'Main navigation')}
-        className="glass-bar fixed inset-x-0 bottom-0 z-30 flex justify-around border-x-0 border-b-0 px-2 pb-[env(safe-area-inset-bottom)] md:hidden"
+        className="glass-bar fixed inset-x-0 bottom-0 z-30 flex justify-around border-x-0 border-b-0 px-2 pb-[var(--edge-bottom)] md:hidden"
       >
         {MOBILE_NAV.map((item) => {
           const Icon = item.icon
