@@ -4,7 +4,7 @@
 
 ARG PYTHON_VERSION=3.13
 
-FROM --platform=linux/amd64 ghcr.io/astral-sh/uv:0.12 AS uv
+FROM --platform=linux/amd64 ghcr.io/astral-sh/uv:0.13 AS uv
 
 FROM --platform=linux/amd64 python:${PYTHON_VERSION}-slim-trixie AS build
 COPY --from=uv /uv /usr/local/bin/uv
