@@ -85,4 +85,13 @@ test('une playlist téléchargée se lit sans connexion', async ({ page, context
   await page.getByRole('button', { name: 'Tout lire' }).click()
   await expect.poll(() => position(page), { timeout: 15_000 }).toBeGreaterThan(1)
   await context.setOffline(false)
+
+  // Retirer le téléchargement demande confirmation : « Annuler » ne touche à rien.
+  await page.getByRole('button', { name: 'Hors ligne' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Supprimer le téléchargement ?' })
+  await dialog.getByRole('button', { name: 'Annuler' }).click()
+  await expect(page.getByRole('button', { name: 'Hors ligne' })).toBeVisible()
+  await page.getByRole('button', { name: 'Hors ligne' }).click()
+  await dialog.getByRole('button', { name: 'Supprimer de l’appareil' }).click()
+  await expect(page.getByRole('button', { name: 'Télécharger' })).toBeVisible()
 })

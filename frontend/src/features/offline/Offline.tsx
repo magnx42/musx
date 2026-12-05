@@ -13,7 +13,7 @@ import {
   type StorageUse,
 } from '@/lib/offline'
 import { toast } from '@/stores/toasts'
-import { GhostButton } from '@/ui/primitives'
+import { Dialog, GhostButton } from '@/ui/primitives'
 import { t } from '@/lib/i18n'
 
 function size(bytes: number): string {
@@ -25,11 +25,45 @@ function size(bytes: number): string {
   return t(`${mb} Mo`, `${mb} MB`)
 }
 
+/** Confirmation avant d'effacer des téléchargements : on ne perd pas des Go d'un tap distrait. */
+function ConfirmErase({
+  open,
+  title,
+  body,
+  action,
+  onCancel,
+  onConfirm,
+}: {
+  open: boolean
+  title: string
+  body: string
+  action: string
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  return (
+    <Dialog open={open} onClose={onCancel} title={title}>
+      <p className="text-sm text-[var(--color-fg-muted)]">{body}</p>
+      <div className="mt-5 flex justify-end gap-2">
+        <GhostButton onClick={onCancel}>{t('Annuler', 'Cancel')}</GhostButton>
+        <button
+          type="button"
+          onClick={onConfirm}
+          className="inline-flex h-11 items-center rounded-[var(--radius-pill)] bg-[var(--color-danger)] px-5 text-sm font-medium text-black hover:brightness-110"
+        >
+          {action}
+        </button>
+      </div>
+    </Dialog>
+  )
+}
+
 /** Bouton d'une playlist : la télécharger sur cet appareil, voir où on en est, la retirer. */
 export function OfflineToggle({ playlistId, name }: { playlistId: OfflineSource; name: string }) {
   const chosen = useOfflineChoice((s) => s.playlists.includes(playlistId))
   const toggle = useOfflineChoice((s) => s.toggle)
   const progress = useOffline((s) => s.progress[String(playlistId)])
+  const [confirming, setConfirming] = useState(false)
 
   if (progress) {
     return (
@@ -42,50 +76,69 @@ export function OfflineToggle({ playlistId, name }: { playlistId: OfflineSource;
       </span>
     )
   }
+  const erase = () => {
+    setConfirming(false)
+    toggle(playlistId, false)
+    void removePlaylist(playlistId).then(() => {
+      toast.info(
+        t(`« ${name} » n’est plus disponible hors ligne`, `“${name}” is no longer available offline`),
+      )
+    })
+  }
   return (
-    <GhostButton
-      onClick={() => {
-        if (chosen) {
-          toggle(playlistId, false)
-          void removePlaylist(playlistId).then(() => {
-            toast.info(
-              t(`« ${name} » n’est plus disponible hors ligne`, `“${name}” is no longer available offline`),
-            )
-          })
-          return
-        }
-        toggle(playlistId, true)
-        downloadPlaylist(playlistId)
-          .then((result) => {
-            if (result.failed)
-              toast.error(
-                t(
-                  `${String(result.failed)} morceau(x) non téléchargé(s) : réessaie plus tard`,
-                  result.failed > 1
-                    ? `${String(result.failed)} tracks not downloaded: try again later`
-                    : `1 track not downloaded: try again later`,
-                ),
-              )
-            else toast.success(t(`« ${name} » est disponible hors ligne`, `“${name}” is available offline`))
-          })
-          .catch((e: unknown) => {
-            toggle(playlistId, false)
-            toast.error(e instanceof Error ? e.message : String(e))
-          })
-      }}
-    >
-      {chosen ? (
-        <>
-          <HardDriveDownload aria-hidden="true" className="size-4 text-emerald-300" />
-          {t('Hors ligne', 'Offline')}
-        </>
-      ) : (
-        <>
-          <Download aria-hidden="true" className="size-4" />
-          {t('Télécharger', 'Download')}
-        </>
-      )}
-    </GhostButton>
+    <>
+      <GhostButton
+        onClick={() => {
+          if (chosen) {
+            setConfirming(true)
+            return
+          }
+          toggle(playlistId, true)
+          downloadPlaylist(playlistId)
+            .then((result) => {
+              if (result.failed)
+                toast.error(
+                  t(
+                    `${String(result.failed)} morceau(x) non téléchargé(s) : réessaie plus tard`,
+                    result.failed > 1
+                      ? `${String(result.failed)} tracks not downloaded: try again later`
+                      : `1 track not downloaded: try again later`,
+                  ),
+                )
+              else toast.success(t(`« ${name} » est disponible hors ligne`, `“${name}” is available offline`))
+            })
+            .catch((e: unknown) => {
+              toggle(playlistId, false)
+              toast.error(e instanceof Error ? e.message : String(e))
+            })
+        }}
+      >
+        {chosen ? (
+          <>
+            <HardDriveDownload aria-hidden="true" className="size-4 text-emerald-300" />
+            {t('Hors ligne', 'Offline')}
+          </>
+        ) : (
+          <>
+            <Download aria-hidden="true" className="size-4" />
+            {t('Télécharger', 'Download')}
+          </>
+        )}
+      </GhostButton>
+      <ConfirmErase
+        open={confirming}
+        title={t('Supprimer le téléchargement ?', 'Remove download?')}
+        body={t(
+          `« ${name} » ne sera plus disponible hors ligne : ses morceaux seront effacés de cet appareil. La playlist et ses morceaux restent dans ta bibliothèque.`,
+          `“${name}” will no longer be available offline: its tracks will be erased from this device. The playlist and its tracks stay in your library.`,
+        )}
+        action={t('Supprimer de l’appareil', 'Remove from device')}
+        onCancel={() => {
+          setConfirming(false)
+        }}
+        onConfirm={erase}
+      />
+    </>
   )
 }
 
@@ -112,6 +165,7 @@ export function OfflineSection() {
   const count = useOfflineChoice((s) => s.playlists.length)
   const [use, setUse] = useState<StorageUse | null>(null)
   const [refresh, setRefresh] = useState(0)
+  const [confirming, setConfirming] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -163,16 +217,32 @@ export function OfflineSection() {
       {count > 0 && (
         <GhostButton
           onClick={() => {
-            void clearOffline().then(() => {
-              setRefresh((n) => n + 1)
-              toast.info(t('Téléchargements effacés de cet appareil', 'Downloads cleared from this device'))
-            })
+            setConfirming(true)
           }}
         >
           <Trash2 aria-hidden="true" className="size-4" />
           {t('Tout effacer', 'Clear all')}
         </GhostButton>
       )}
+      <ConfirmErase
+        open={confirming}
+        title={t('Effacer tous les téléchargements ?', 'Clear all downloads?')}
+        body={t(
+          `${String(count)} playlist${count > 1 ? 's' : ''}${use ? ` (${size(use.used)})` : ''} ne ser${count > 1 ? 'ont' : 'a'} plus disponible${count > 1 ? 's' : ''} hors ligne sur cet appareil. Il faudra les retélécharger. Tes playlists et ta bibliothèque ne changent pas.`,
+          `${String(count)} playlist${count > 1 ? 's' : ''}${use ? ` (${size(use.used)})` : ''} will no longer be available offline on this device. You will have to download them again. Your playlists and library are unchanged.`,
+        )}
+        action={t('Tout effacer', 'Clear all')}
+        onCancel={() => {
+          setConfirming(false)
+        }}
+        onConfirm={() => {
+          setConfirming(false)
+          void clearOffline().then(() => {
+            setRefresh((n) => n + 1)
+            toast.info(t('Téléchargements effacés de cet appareil', 'Downloads cleared from this device'))
+          })
+        }}
+      />
       {count === 0 && (
         <p className="flex items-center gap-2 text-xs text-[var(--color-fg-muted)]">
           <CloudOff aria-hidden="true" className="size-4" />
