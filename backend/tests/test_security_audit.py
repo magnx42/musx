@@ -116,3 +116,16 @@ def test_successful_logins_do_not_count_against_the_address(client: TestClient, 
         home.headers.update(csrf_headers(home))  # jeton renouvelé à chaque connexion
         codes.append(_login(home, "alice", PASSWORD))
     assert codes == [200] * 25
+
+
+def test_refused_origin_is_logged_with_the_expected_one(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Diagnostic : le journal dit quelle origine est arrivée et laquelle était attendue."""
+    headers = csrf_headers(client) | {"Origin": "https://app.autre-domaine.fr"}
+    response = client.post(
+        "/api/auth/login", json={"username": "x", "password": "y"}, headers=headers
+    )
+    assert response.status_code == 403
+    assert "https://app.autre-domaine.fr" in caplog.text
+    assert ORIGIN in caplog.text

@@ -1,4 +1,4 @@
-import { Cast, Mic, MicVocal, Plus, Tv } from 'lucide-react'
+import { Cast, MicVocal, Plus, TextQuote, Tv } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import {
@@ -123,8 +123,8 @@ function CastDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
                   view === value ? 'bg-[var(--color-accent)] text-white' : 'bg-white/8 hover:bg-white/12'
                 }`}
               >
-                {value === 'lyrics' && <MicVocal aria-hidden="true" className="size-4" />}
-                {value === 'karaoke' && <Mic aria-hidden="true" className="size-4" />}
+                {value === 'lyrics' && <TextQuote aria-hidden="true" className="size-4" />}
+                {value === 'karaoke' && <MicVocal aria-hidden="true" className="size-4" />}
                 {label}
               </button>
             ))}

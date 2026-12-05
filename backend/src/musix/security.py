@@ -6,6 +6,7 @@ Middleware ASGI pur (pas BaseHTTPMiddleware) pour ne pas casser le streaming SSE
 from __future__ import annotations
 
 import hmac
+import logging
 import secrets
 from collections.abc import Callable
 
@@ -16,6 +17,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from musix.config import Settings
 from musix.i18n import t
+
+log = logging.getLogger("musix.security")
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 CSRF_HEADER = "x-csrf-token"
@@ -52,6 +55,12 @@ class SecurityMiddleware:
     def _check_csrf(request: Request, settings: Settings) -> str | None:
         origin = request.headers.get("origin")
         if origin is not None and not settings.origin_allowed(origin):
+            # Presque toujours un réglage : MUSIX_PUBLIC_ORIGIN différent de l'adresse utilisée.
+            log.warning(
+                "origine refusée : %s (attendue : %s, voir MUSIX_PUBLIC_ORIGIN)",
+                origin,
+                ", ".join(sorted(settings.allowed_origins)),
+            )
             return t("Origine refusée", "Origin refused")
         if request.headers.get("sec-fetch-site") == "cross-site":
             return t("Requête inter-sites refusée", "Cross-site request refused")

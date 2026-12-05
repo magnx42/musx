@@ -15,7 +15,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { ChevronDown, GripVertical, ListMusic, Mic2, MicVocal, X } from 'lucide-react'
+import { ChevronDown, GripVertical, ListMusic, MicVocal, TextQuote, X } from 'lucide-react'
 
 import { CastButton } from '@/features/cast/CastButton'
 import { TogetherButton } from '@/features/together/Together'
@@ -191,7 +191,7 @@ export function FullscreenPlayer() {
                 setPanel(panel === 'lyrics' ? 'cover' : 'lyrics')
               }}
             >
-              <MicVocal className="size-5" />
+              <TextQuote className="size-5" />
             </IconButton>
             <IconButton
               label={t('Karaoké', 'Karaoke')}
@@ -200,7 +200,7 @@ export function FullscreenPlayer() {
                 setPanel(panel === 'karaoke' ? 'cover' : 'karaoke')
               }}
             >
-              <Mic2 className="size-5" />
+              <MicVocal className="size-5" />
             </IconButton>
             <IconButton
               label={t('File d’attente', 'Queue')}
