@@ -67,19 +67,30 @@ test('un clic lance la lecture, la position avance', async ({ page, browserName 
 })
 
 for (const mode of ['Crossfade', 'Gapless'] as const) {
-  test(`enchaînement automatique en ${mode}`, async ({ page, browserName }) => {
-    test.setTimeout(90_000)
+  test(`enchaînement automatique en ${mode}, sur toute la file`, async ({ page, browserName }) => {
+    test.setTimeout(120_000)
+    // Chaque transition doit être armée d'avance : un morceau qui arrive à sa fin sans transition
+    // prévue est signalé au journal (avant : une file de 3 morceaux s'arrêtait après le 2e).
+    const unarmed: string[] = []
+    page.on('request', (request) => {
+      if (request.url().endsWith('/api/client-log') && request.postData()?.includes('sans transition'))
+        unarmed.push(request.postData() ?? '')
+    })
     await login(page)
     const prefix = `${mode.toLowerCase()} ${browserName} ${unique()}`
-    const titles = await seed(page, prefix, 2)
+    const titles = await seed(page, prefix, 3)
     await page.goto('/settings')
     await page.getByRole('radio', { name: new RegExp(mode) }).check()
     if (mode === 'Crossfade') await page.getByLabel('Durée du crossfade').fill('2')
     await playTrack(page, prefix, titles[0] ?? '')
-    await expect(bar(page)).toContainText(titles[0] ?? '')
-    // Morceaux de 12 s : le second doit prendre la main seul, sans clic.
-    await expect(bar(page)).toContainText(titles[1] ?? '', { timeout: 25_000 })
+    // Le morceau en cours (la barre contient aussi, masqués, ses voisins pour le glissement).
+    const playing = (title: string) => bar(page).getByRole('button', { name: `Ouvrir le lecteur : ${title}` })
+    await expect(playing(titles[0] ?? '')).toBeVisible()
+    // Morceaux de 12 s : les suivants doivent prendre la main seuls, sans clic.
+    await expect(playing(titles[1] ?? '')).toBeVisible({ timeout: 25_000 })
+    await expect(playing(titles[2] ?? '')).toBeVisible({ timeout: 25_000 })
     await expect.poll(() => position(page), { timeout: 10_000 }).toBeGreaterThan(0.5)
+    expect(unarmed).toEqual([])
   })
 }
 

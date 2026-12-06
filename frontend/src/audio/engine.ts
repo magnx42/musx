@@ -723,7 +723,7 @@ export class AudioEngine {
       deck: from,
       until: start + plan.duration * scale,
       cleanup: scheduleAt(context, start + plan.duration * scale + 0.05, () => {
-        this.finishTransition()
+        this.endTransition()
       }),
     }
     this.events.onTransitionFired?.(lateBy, plan)
@@ -814,7 +814,7 @@ export class AudioEngine {
         deck: a,
         until: cut + bar,
         cleanup: scheduleAt(context, cut + bar + 0.05, () => {
-          this.finishTransition()
+          this.endTransition()
         }),
       }
     }
@@ -851,6 +851,17 @@ export class AudioEngine {
         deck.setRate(1)
       }
     }, 200)
+  }
+
+  /**
+   * Fin naturelle d'une transition : on arme celle d'après. Pendant le mix, `arm()` ne fait rien
+   * (le plan suivant, arrivé entre-temps, ne pouvait pas être armé) : sans ceci, le morceau
+   * suivant jouait jusqu'au bout puis tout s'arrêtait (une file de 3 morceaux s'arrêtait après
+   * le 2e, sauf si la file changeait entre-temps, comme avec la radio).
+   */
+  private endTransition() {
+    this.finishTransition()
+    this.arm()
   }
 
   /** Termine immédiatement la transition en cours (le morceau sortant s'arrête). */
@@ -1029,6 +1040,7 @@ export class AudioEngine {
       if (next && this.wantPlaying && this.context) {
         // La fin est arrivée avant le déclencheur (morceau sans silence final, déclencheur
         // retardé en arrière-plan, réseau lent) : on enchaîne au lieu de s'arrêter.
+        if (!this.armed) this.diagnostic('fin du morceau sans transition armée')
         this.disarm()
         const plan = localPlan(deck.track ?? next, next, { ...this.settings, mode: 'gapless' })
         void this.transition(plan, this.context.currentTime, 0, this.generation)
