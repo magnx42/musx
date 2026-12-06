@@ -63,7 +63,22 @@ const engine = new AudioEngine({
   },
   onPlayingChange: (playing) => {
     usePlayer.getState().setPlaying(playing)
-    if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused'
+    if (!('mediaSession' in navigator)) return
+    navigator.mediaSession.playbackState = playing ? 'playing' : 'paused'
+    // iOS rattache l'écran verrouillé (et la voiture) à l'élément qui joue ; les decks alternent à
+    // chaque morceau : on redonne titre, pochette et position dès que la lecture repart.
+    if (playing) {
+      updateMediaSession()
+      updatePositionState()
+    }
+  },
+  onNetworkLost: (track) => {
+    toast.error(
+      t(`Connexion perdue : « ${track.title} » en pause`, `Connection lost: “${track.title}” paused`),
+    )
+  },
+  onDiagnostic: (message, context) => {
+    reportToServer('info', `audio : ${message}`, context)
   },
   onError: (track, message) => {
     toast.error(t(`${track?.title ?? 'Morceau'} : ${message}`, `${track?.title ?? 'Track'}: ${message}`))
@@ -617,7 +632,15 @@ function installMediaSession() {
   ]
   for (const [action, handler] of handlers) {
     try {
-      navigator.mediaSession.setActionHandler(action, handler)
+      navigator.mediaSession.setActionHandler(action, (details) => {
+        // Commandes de l'écran verrouillé, du casque ou de la voiture : tracées (diagnostic iOS).
+        reportToServer('info', `commande système : ${action}`, {
+          hidden: document.visibilityState === 'hidden',
+          playing: usePlayer.getState().playing,
+          context: player.audioContext?.state ?? 'absent',
+        })
+        handler(details)
+      })
     } catch {
       // action non supportée par ce navigateur
     }

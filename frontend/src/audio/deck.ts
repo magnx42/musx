@@ -156,11 +156,14 @@ export class Deck {
     return this.track ? usefulStart(this.track) : 0
   }
 
-  /** Charge un morceau et se place à `position` (prêt à jouer, sans jouer). */
-  async load(track: Track, position: number): Promise<void> {
+  /**
+   * Charge un morceau et se place à `position` (prêt à jouer, sans jouer). `reload` : repart du
+   * réseau même si c'est déjà ce fichier (reprise après une coupure de connexion).
+   */
+  async load(track: Track, position: number, reload = false): Promise<void> {
     this.track = track
     const element = this.element
-    if (!element.src.endsWith(track.audio_url)) {
+    if (reload || !element.src.endsWith(track.audio_url)) {
       element.src = track.audio_url
       element.load()
     }

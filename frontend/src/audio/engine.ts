@@ -33,6 +33,10 @@ export interface EngineEvents {
   onError: (track: Track | null, message: string) => void
   /** Retard du déclencheur de transition (diagnostic, affiché par le mode debug). */
   onTransitionFired?: (lateBySeconds: number, plan: MixPlan) => void
+  /** Connexion perdue trop longtemps : la lecture s'est mise en pause (on ne saute pas le morceau). */
+  onNetworkLost?: (track: Track) => void
+  /** Ce que le système fait à la lecture (iOS : interruption, pause imposée), pour le journal. */
+  onDiagnostic?: (message: string, context: Record<string, unknown>) => void
 }
 
 /** Instantané pour le mode debug mix. */
@@ -71,6 +75,14 @@ const PHASE_WINDOW = 7
 const FIXED_RATE_MAX_PHASE_ERROR_S = 0.04
 /** Étirement cumulé maximal (Safari : A garde la vitesse du mix précédent). Au-delà, fondu simple. */
 const MAX_CHAINED_STRETCH = 0.12
+/** Contexte audio interrompu (iOS) : délai laissé à `resume()` avant de passer en pause franche. */
+const RESUME_GRACE_MS = 1500
+/** Surveillance de la lecture : contexte audio, lecture bloquée faute de données. */
+const WATCHDOG_MS = 2000
+/** Position immobile alors qu'on joue (réseau coupé, sans erreur) : on recharge après ce délai. */
+const STALL_LIMIT_MS = 8000
+/** Reprises après une coupure réseau : délais croissants, puis pause. */
+const NETWORK_RETRY_MS = [1500, 3000, 6000, 10_000, 15_000, 20_000]
 
 interface RunningTransition {
   plan: MixPlan
@@ -113,6 +125,16 @@ export class AudioEngine {
   private stretch = profileFor(detectEngine(navigator.userAgent, navigator.maxTouchPoints))
   private volume = 1
   private muted = false
+  /**
+   * Ce que l'utilisateur a demandé (lecture ou pause), indépendamment de ce que fait le système.
+   * Sert à reconnaître une pause imposée par iOS (appel, Siri, GPS, sortie Bluetooth changée).
+   */
+  private wantPlaying = false
+  /** Transition lancée, en attente du chargement de B (réseau lent). */
+  private transitionPending = false
+  private recovery: { trackId: number; attempt: number; timer: number | undefined } | null = null
+  private watchdog: number | undefined
+  private stall: { position: number; since: number } | null = null
   private readonly events: EngineEvents
 
   constructor(events: EngineEvents) {
@@ -206,6 +228,16 @@ export class AudioEngine {
     } else {
       master.connect(limiter).connect(context.destination)
     }
+    context.addEventListener('statechange', () => {
+      this.onContextState()
+    })
+    window.addEventListener('online', () => {
+      // Réseau revenu : la reprise en attente part tout de suite.
+      if (this.recovery) this.retryNow()
+    })
+    this.watchdog = window.setInterval(() => {
+      this.checkHealth()
+    }, WATCHDOG_MS)
     this.context = context
     this.master = master
     this.output = limiter
@@ -317,6 +349,8 @@ export class AudioEngine {
   async playTrack(track: Track, position?: number, autoplay = true): Promise<void> {
     this.ensureContext()
     const generation = ++this.generation
+    this.wantPlaying = autoplay
+    this.cancelRecovery()
     this.disarm()
     this.finishTransition()
     // Morceau lancé à la main : il part à sa vitesse d'origine, aucun retour au tempo en cours.
@@ -366,6 +400,8 @@ export class AudioEngine {
     const deck = this.active
     if (!deck?.track) return
     this.ensureContext()
+    this.wantPlaying = true
+    await this.context?.resume().catch(() => undefined)
     await deck.play()
     deck.rampGain(1, START_FADE_S)
     this.events.onPlayingChange(true)
@@ -373,6 +409,8 @@ export class AudioEngine {
   }
 
   pause() {
+    this.wantPlaying = false
+    this.cancelRecovery()
     this.disarm()
     this.finishTransition()
     this.active?.pause()
@@ -466,6 +504,8 @@ export class AudioEngine {
 
   stop() {
     this.generation++
+    this.wantPlaying = false
+    this.cancelRecovery()
     this.disarm()
     this.finishTransition()
     for (const deck of this.decks ?? []) deck.unload()
@@ -475,6 +515,7 @@ export class AudioEngine {
   /** Libère tout (decks, contexte audio) : le moteur ne doit plus jamais sonner. */
   dispose() {
     this.stop()
+    window.clearInterval(this.watchdog)
     void this.context?.close()
     this.context = null
     this.decks = null
@@ -590,6 +631,25 @@ export class AudioEngine {
     const next = this.nextTrack
     const context = this.context
     if (!from || !to || !next || !context || generation !== this.generation) return
+    if (this.transitionPending) return
+    this.transitionPending = true
+    try {
+      await this.runTransition(plan, t0, lateBy, generation, from, to, next, context)
+    } finally {
+      this.transitionPending = false
+    }
+  }
+
+  private async runTransition(
+    plan: MixPlan,
+    t0: number,
+    lateBy: number,
+    generation: number,
+    from: Deck,
+    to: Deck,
+    next: Track,
+    context: AudioContext,
+  ): Promise<void> {
     this.transitionToken++
     const aRate = from.element.playbackRate || 1
     const scale = 1 / aRate
@@ -815,21 +875,191 @@ export class AudioEngine {
     this.prepareNext()
   }
 
+  // --- Ce que le système fait à la lecture (iOS en arrière-plan, voiture, réseau mobile) -------
+
+  private diagnostic(message: string, context: Record<string, unknown> = {}) {
+    this.events.onDiagnostic?.(message, {
+      ...context,
+      context: this.context?.state ?? 'absent',
+      hidden: document.visibilityState === 'hidden',
+      track: this.active?.track?.id ?? null,
+      position: Math.round((this.active?.position ?? 0) * 10) / 10,
+    })
+  }
+
+  /**
+   * iOS interrompt le contexte audio (appel, Siri, guidage GPS, sortie Bluetooth qui change) et ne
+   * le relance pas toujours. Tous les sons passent par lui : sans relance, l'app « joue » en
+   * silence, et l'écran verrouillé ou la voiture croient qu'elle joue (leur bouton envoie
+   * « pause »). On tente la relance ; si iOS la refuse, on passe en vraie pause : le bouton
+   * lecture de la voiture relancera tout.
+   */
+  private onContextState() {
+    const context = this.context
+    if (!context) return
+    this.diagnostic('contexte audio')
+    if (context.state === 'running' || context.state === 'closed' || !this.wantPlaying) return
+    this.reviveContext()
+  }
+
+  private reviveContext() {
+    const context = this.context
+    if (!context) return
+    void context.resume().catch(() => undefined)
+    window.setTimeout(() => {
+      if (this.context !== context || !this.wantPlaying) return
+      if ((context.state as string) !== 'running') this.systemPause(`contexte audio ${context.state}`)
+    }, RESUME_GRACE_MS)
+  }
+
+  /** La lecture s'est arrêtée sans l'utilisateur : l'app le reflète (lecteur, écran verrouillé). */
+  private systemPause(reason: string) {
+    if (!this.wantPlaying) return
+    this.wantPlaying = false
+    this.diagnostic(reason)
+    this.disarm()
+    this.finishTransition()
+    this.active?.pause()
+    this.events.onPlayingChange(false)
+  }
+
+  /**
+   * Toutes les 2 s : contexte audio arrêté sans événement, ou lecture figée faute de données
+   * (réseau mobile coupé sans erreur : Safari attend indéfiniment, en silence).
+   */
+  private checkHealth() {
+    const deck = this.active
+    const context = this.context
+    if (!this.wantPlaying || !deck?.track || !context || this.recovery) {
+      this.stall = null
+      return
+    }
+    if (context.state !== 'running') {
+      this.reviveContext()
+      return
+    }
+    if (deck.element.paused || this.running) {
+      this.stall = null
+      return
+    }
+    const now = Date.now()
+    const position = deck.position
+    if (!this.stall || Math.abs(position - this.stall.position) > 0.05) {
+      this.stall = { position, since: now }
+      return
+    }
+    if (now - this.stall.since >= STALL_LIMIT_MS) {
+      this.stall = null
+      this.diagnostic('lecture bloquée (réseau)')
+      this.recoverNetwork(deck)
+    }
+  }
+
+  /** Recharge le morceau en cours à la même position, avec des délais croissants, puis pause. */
+  private recoverNetwork(deck: Deck) {
+    const track = deck.track
+    if (!track) return
+    const attempt = this.recovery?.trackId === track.id ? this.recovery.attempt : 0
+    if (this.recovery?.timer !== undefined) return // une reprise est déjà programmée
+    const delay = NETWORK_RETRY_MS[attempt]
+    if (delay === undefined) {
+      this.recovery = null
+      this.systemPause('connexion perdue')
+      this.events.onNetworkLost?.(track)
+      return
+    }
+    const position = deck.position
+    this.disarm()
+    this.diagnostic('coupure réseau : reprise programmée', { attempt: attempt + 1, delay_ms: delay })
+    const recovery = { trackId: track.id, attempt: attempt + 1, timer: undefined as number | undefined }
+    this.recovery = recovery
+    recovery.timer = window.setTimeout(() => {
+      recovery.timer = undefined
+      void this.reloadActive(deck, track, position)
+    }, delay)
+  }
+
+  private retryNow() {
+    const recovery = this.recovery
+    const deck = this.active
+    if (!recovery || recovery.timer === undefined || !deck?.track) return
+    window.clearTimeout(recovery.timer)
+    recovery.timer = undefined
+    void this.reloadActive(deck, deck.track, deck.position)
+  }
+
+  private async reloadActive(deck: Deck, track: Track, position: number) {
+    const generation = this.generation
+    const stillWanted = () =>
+      generation === this.generation &&
+      deck === this.active &&
+      deck.track?.id === track.id &&
+      this.wantPlaying
+    if (!stillWanted()) return
+    try {
+      deck.setGain(0)
+      await deck.load(track, position, true)
+      if (!stillWanted()) return
+      await this.context?.resume().catch(() => undefined)
+      await deck.play()
+      if (!stillWanted()) return
+      deck.rampGain(1, START_FADE_S)
+      this.diagnostic('reprise après coupure réseau')
+      this.prepareNext()
+      this.arm()
+    } catch {
+      if (stillWanted()) this.recoverNetwork(deck)
+    }
+  }
+
+  private cancelRecovery() {
+    if (this.recovery?.timer !== undefined) window.clearTimeout(this.recovery.timer)
+    this.recovery = null
+    this.stall = null
+  }
+
   private watch(deck: Deck) {
     deck.element.addEventListener('ended', () => {
       // Silence de déverrouillage iOS (unlock) : pas un vrai morceau, rien à enchaîner.
       if (isSilent(deck.element.src)) return
       if (deck !== this.active || this.fading) return
       const next = this.nextTrack
-      if (next && this.armed && this.context) {
-        // La fin est arrivée avant le déclencheur (morceau sans silence final) : on enchaîne.
+      // Transition déjà lancée, B encore en chargement (réseau lent) : elle enchaînera seule.
+      if (this.transitionPending) return
+      if (next && this.wantPlaying && this.context) {
+        // La fin est arrivée avant le déclencheur (morceau sans silence final, déclencheur
+        // retardé en arrière-plan, réseau lent) : on enchaîne au lieu de s'arrêter.
         this.disarm()
         const plan = localPlan(deck.track ?? next, next, { ...this.settings, mode: 'gapless' })
         void this.transition(plan, this.context.currentTime, 0, this.generation)
         return
       }
+      this.wantPlaying = false
       this.events.onPlayingChange(false)
       this.events.onEnded()
+    })
+    deck.element.addEventListener('pause', () => {
+      // Pause qui ne vient pas de l'app : iOS (appel, Siri, GPS, casque ou voiture débranché).
+      // À la fin d'un morceau, `pause` précède `ended` : ce n'en est pas une.
+      if (isSilent(deck.element.src) || deck !== this.active || deck.element.ended) return
+      // Rechargement après une coupure réseau : c'est l'app qui recharge, pas une pause.
+      if (!this.wantPlaying || !deck.track || this.recovery) return
+      this.systemPause('pause imposée par le système')
+    })
+    deck.element.addEventListener('play', () => {
+      // Reprise par le système (fin d'interruption iOS) : l'app se remet en lecture avec lui.
+      if (isSilent(deck.element.src) || deck !== this.active || !deck.track || this.wantPlaying) return
+      this.wantPlaying = true
+      this.diagnostic('reprise par le système')
+      void this.context?.resume().catch(() => undefined)
+      if (deck.gain.gain.value < 0.999) deck.rampGain(1, START_FADE_S)
+      this.events.onPlayingChange(true)
+      this.arm()
+    })
+    deck.element.addEventListener('playing', () => {
+      if (deck !== this.active) return
+      if (this.recovery?.trackId === deck.track?.id) this.recovery = null
+      this.stall = null
     })
     deck.element.addEventListener('error', () => {
       if (isSilent(deck.element.src)) return
@@ -837,6 +1067,12 @@ export class AudioEngine {
       // Code du MediaError (1 abandon, 2 réseau, 3 décodage, 4 format non pris en charge) : certains
       // navigateurs (télés) donnent un message vide, le code seul permet le diagnostic.
       const error = deck.element.error
+      // Coupure réseau (tunnel, zone blanche) : on recharge le même morceau à la même position,
+      // au lieu de passer au suivant (qui échouerait aussi : trois sauts puis l'arrêt).
+      if (error?.code === MediaError.MEDIA_ERR_NETWORK && this.wantPlaying) {
+        this.recoverNetwork(deck)
+        return
+      }
       const codes = [
         '',
         t('lecture abandonnée', 'playback aborted'),

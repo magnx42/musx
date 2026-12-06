@@ -9,6 +9,9 @@ import { request } from './api'
 
 type Level = 'error' | 'warning' | 'info'
 
+/** Messages en attente : envoyés un par un, dans l'ordre ; au-delà, les plus anciens tombent. */
+const MAX_QUEUED = 30
+const queue: string[] = []
 let sending = false
 
 export function reportToServer(
@@ -17,23 +20,30 @@ export function reportToServer(
   context: Record<string, unknown> = {},
   stack?: string,
 ) {
-  if (sending) return
-  sending = true
-  void request('/api/client-log', {
-    method: 'POST',
-    keepalive: true,
-    body: JSON.stringify({
+  queue.push(
+    JSON.stringify({
       level,
       message: message.slice(0, 2000),
-      context,
+      context: { ...context, at: new Date().toISOString() },
       stack: stack?.slice(0, 8000),
       page: location.pathname,
       agent: navigator.userAgent.slice(0, 300),
     }),
-  })
+  )
+  if (queue.length > MAX_QUEUED) queue.shift()
+  flush()
+}
+
+function flush() {
+  if (sending) return
+  const body = queue.shift()
+  if (body === undefined) return
+  sending = true
+  void request('/api/client-log', { method: 'POST', keepalive: true, body })
     .catch(() => undefined)
     .finally(() => {
       sending = false
+      flush()
     })
 }
 

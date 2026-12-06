@@ -379,3 +379,54 @@ test('clic droit / appui long sur un morceau de la file : son menu, sans le lanc
   await expect(page.getByRole('button', { name: 'Lire ensuite' })).toBeVisible()
   await expect(bar(page)).toContainText(titles[0] ?? '')
 })
+
+/** Garde la trace des éléments <audio> du moteur (ils ne sont pas dans le DOM). */
+const TRACK_AUDIO = `
+  window.__audios = new Set()
+  const play = HTMLMediaElement.prototype.play
+  HTMLMediaElement.prototype.play = function (...args) {
+    window.__audios.add(this)
+    return play.apply(this, args)
+  }
+`
+/** Élément du morceau qui joue (pas le silence de déverrouillage, adresse blob:). */
+const PLAYING_AUDIO = `[...window.__audios].find((a) => !a.paused && a.src && !a.src.startsWith('blob:'))`
+
+test('pause imposée par le système (appel, voiture) : le lecteur le montre, puis repart avec lui', async ({
+  page,
+  browserName,
+}) => {
+  await page.addInitScript(TRACK_AUDIO)
+  await login(page)
+  const prefix = `systeme ${browserName} ${unique()}`
+  const [title] = await seed(page, prefix, 1)
+  await playTrack(page, prefix, title)
+  await expect.poll(() => position(page), { timeout: 10_000 }).toBeGreaterThan(0.5)
+  await expect(bar(page).getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+
+  // iOS met l'élément en pause (interruption) : l'app ne doit plus se croire en lecture, sinon
+  // le bouton de la voiture enverrait « pause » au lieu de « lecture ».
+  expect(await page.evaluate(`(() => { const a = ${PLAYING_AUDIO}; a?.pause(); return Boolean(a) })()`)).toBe(
+    true,
+  )
+  await expect(bar(page).getByRole('button', { name: 'Lecture', exact: true })).toBeVisible()
+
+  // Fin d'interruption : le système relance l'élément, l'app suit.
+  await page.evaluate(`[...window.__audios].find((a) => a.paused && a.src.includes('/media/'))?.play()`)
+  await expect(bar(page).getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  const before = await position(page)
+  await expect.poll(() => position(page), { timeout: 10_000 }).toBeGreaterThan(before + 0.5)
+})
+
+test('contexte audio interrompu : la lecture repart seule', async ({ page, browserName }) => {
+  await login(page)
+  const prefix = `interruption ${browserName} ${unique()}`
+  const [title] = await seed(page, prefix, 1)
+  await playTrack(page, prefix, title)
+  await expect.poll(() => position(page), { timeout: 10_000 }).toBeGreaterThan(0.5)
+  await page.evaluate(`window.__musix.player.audioContext.suspend()`)
+  await expect
+    .poll(() => page.evaluate(`window.__musix.player.audioContext.state`), { timeout: 5_000 })
+    .toBe('running')
+  await expect(bar(page).getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+})
