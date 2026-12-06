@@ -5,6 +5,18 @@ import { expect, test, type Page } from '@playwright/test'
 const letters = () =>
   Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('')
 
+async function api(page: Page, method: string, path: string, data?: unknown): Promise<unknown> {
+  const cookies = await page.context().cookies()
+  const csrf = cookies.find((c) => c.name.endsWith('musix_csrf'))?.value ?? ''
+  const response = await page.request.fetch(path, {
+    method,
+    headers: { 'X-CSRF-Token': csrf },
+    ...(data === undefined ? {} : { data }),
+  })
+  expect(response.ok(), `${method} ${path}`).toBe(true)
+  return response.status() === 204 ? null : response.json()
+}
+
 async function login(page: Page) {
   await page.goto('/login')
   await page.getByLabel('Identifiant').fill('e2e')
@@ -169,4 +181,28 @@ test('clavier à l’écran sur mobile : la barre d’onglets se masque', async 
   await expect(tabs).toBeHidden()
   await page.evaluate('delete document.documentElement.dataset.keyboard')
   await expect(tabs).toBeVisible()
+})
+
+test('bibliothèque : playlists écoutées récemment en premier, puis les morceaux', async ({
+  page,
+  browserName,
+}) => {
+  await login(page)
+  const tag = `${browserName} ${letters()}`
+  const names = ['Matin', 'Midi', 'Soir'].map((n) => `${n} ${tag}`)
+  const ids: number[] = []
+  for (const name of names) {
+    const created = (await api(page, 'POST', '/api/playlists', { name })) as { id: number }
+    ids.push(created.id)
+  }
+  // Écoute de « Midi », puis de « Matin » ; « Soir » jamais lancée.
+  await api(page, 'POST', `/api/playlists/${String(ids[1])}/played`)
+  await api(page, 'POST', `/api/playlists/${String(ids[0])}/played`)
+
+  await page.goto('/library/tracks')
+  const row = page.getByRole('region', { name: 'Playlists' })
+  await expect(row.getByText(names[2] ?? '')).toBeVisible()
+  const order = (await row.getByRole('link').allInnerTexts()).filter((text) => text.includes(tag))
+  expect(order.map((text) => text.split('\n')[0])).toEqual([names[0], names[1], names[2]])
+  await expect(page.getByRole('region', { name: 'Morceaux' }).getByLabel('Trier')).toBeVisible()
 })

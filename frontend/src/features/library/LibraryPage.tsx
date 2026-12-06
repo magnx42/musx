@@ -2,7 +2,7 @@ import { Search } from 'lucide-react'
 import { useDeferredValue, useState } from 'react'
 import { Link, NavLink, useParams, useSearchParams } from 'react-router'
 
-import { PlaylistsGrid } from '@/features/playlists/PlaylistsPage'
+import { PlaylistsGrid, PlaylistsRow } from '@/features/playlists/PlaylistsPage'
 import { plural } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import { useAlbums, useArtists, useTracks, type TrackQuery } from '@/lib/queries'
@@ -53,7 +53,17 @@ export function LibraryPage() {
       {tab === 'artists' && <ArtistsGrid />}
       {tab === 'albums' && <AlbumsGrid />}
       {tab === 'playlists' && <PlaylistsGrid />}
-      {tab === 'tracks' && <TracksView view="all" />}
+      {tab === 'tracks' && (
+        <>
+          <PlaylistsRow />
+          <section aria-labelledby="library-tracks" className="space-y-3">
+            <h2 id="library-tracks" className="text-xl font-semibold tracking-tight">
+              {t('Morceaux', 'Tracks')}
+            </h2>
+            <TracksView view="all" />
+          </section>
+        </>
+      )}
       {tab === 'favorites' && <TracksView view="favorites" />}
       {tab === 'recent' && <TracksView view="recent" />}
       {tab === 'most-played' && <TracksView view="most_played" />}
@@ -96,8 +106,8 @@ function TracksView({ view }: { view: NonNullable<TrackQuery['view']> }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row">
-        <div className="relative flex-1">
+      <div className="flex gap-2 sm:gap-3">
+        <div className="relative min-w-0 flex-1">
           <Search
             aria-hidden="true"
             className="pointer-events-none absolute top-1/2 left-4 z-10 size-4 -translate-y-1/2 text-[var(--color-fg-muted)]"
@@ -114,8 +124,8 @@ function TracksView({ view }: { view: NonNullable<TrackQuery['view']> }) {
           />
         </div>
         {view === 'all' && (
-          <label className="flex items-center gap-2 text-sm text-[var(--color-fg-muted)]">
-            <span>{t('Trier', 'Sort')}</span>
+          <label className="flex shrink-0 items-center gap-2 text-sm text-[var(--color-fg-muted)]">
+            <span className="sr-only sm:not-sr-only">{t('Trier', 'Sort')}</span>
             <select
               value={sort}
               onChange={(e) => {
@@ -125,6 +135,8 @@ function TracksView({ view }: { view: NonNullable<TrackQuery['view']> }) {
               className={`${inputClass} w-auto`}
             >
               <option value="added">{t('Date d’ajout', 'Date added')}</option>
+              <option value="played">{t('Écoutés récemment', 'Recently played')}</option>
+              <option value="plays">{t('Plus écoutés', 'Most played')}</option>
               <option value="title">{t('Titre', 'Title')}</option>
               <option value="artist">{t('Artiste', 'Artist')}</option>
               <option value="album">Album</option>

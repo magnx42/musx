@@ -63,6 +63,8 @@ class PlaylistSummary(BaseModel):
     image_small_url: str | None
     image_url: str | None
     updated_at: datetime
+    # Dernière lecture (bibliothèque : playlists écoutées récemment en premier).
+    last_played_at: datetime | None
     owner: UserOut
     is_owner: bool
     # Créateur ou invité : peut ajouter, retirer, réordonner (sinon simple visiteur).
@@ -153,6 +155,7 @@ def _summary(db: Session, user: User, playlist: Playlist) -> PlaylistSummary:
         image_small_url=small,
         image_url=large,
         updated_at=playlist.updated_at,
+        last_played_at=playlist.last_played_at,
         owner=UserOut.build(owner),
         is_owner=playlist.user_id == user.id,
         can_edit=playlist.user_id == user.id or _is_member(db, playlist, user),

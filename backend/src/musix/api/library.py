@@ -32,7 +32,7 @@ from musix.media.tagging import Tags, write_tags
 router = APIRouter(prefix="/api", tags=["library"])
 
 View = Literal["all", "favorites", "recent", "most_played"]
-Sort = Literal["added", "title", "artist", "album"]
+Sort = Literal["added", "title", "artist", "album", "played", "plays"]
 MAX_COVER_UPLOAD = 15 * 1024 * 1024
 _MAIN_ARTIST = re.compile(r",|&| x | et |\bfeat\.?\b|\bft\.?\b", re.IGNORECASE)
 
@@ -137,6 +137,9 @@ def list_tracks(
             "title": func.lower(Track.title),
             "artist": func.lower(Track.artist),
             "album": func.lower(Track.album),
+            # Écoutés récemment (jamais écoutés à la fin), puis les plus écoutés.
+            "played": UserTrack.last_played_at.desc().nulls_last(),
+            "plays": desc(func.coalesce(UserTrack.play_count, 0)),
         }[sort]
         stmt = stmt.order_by(order, Track.id)
 

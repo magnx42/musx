@@ -35,7 +35,7 @@ export const keys = {
 
 export interface TrackQuery {
   view?: 'all' | 'favorites' | 'recent' | 'most_played'
-  sort?: 'added' | 'title' | 'artist' | 'album'
+  sort?: 'added' | 'title' | 'artist' | 'album' | 'played' | 'plays'
   q?: string
   artist?: string
   album?: string

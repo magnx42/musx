@@ -134,6 +134,8 @@ export interface PlaylistSummary {
   image_small_url: string | null
   image_url: string | null
   updated_at: string
+  /** Dernière lecture (null : jamais lancée). */
+  last_played_at: string | null
   owner: Person
   is_owner: boolean
   /** Créateur ou invité ; sinon visiteur en lecture seule (playlist publique ou d'ami). */

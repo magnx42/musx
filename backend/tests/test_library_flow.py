@@ -182,6 +182,30 @@ def test_library_views_search_and_favorites(authed: TestClient) -> None:
     assert artists == {"DJ Ramses", "Shannon", "Beyoncé"}
 
 
+def test_sort_by_last_played_and_play_count(authed: TestClient) -> None:
+    for name in ("Un", "Deux", "Trois"):
+        download(authed, fake_id(name), title=name, artists=["Artiste"], kind="official")
+    drain(authed)
+    by_title = {t["title"]: t["id"] for t in authed.get("/api/tracks").json()["items"]}
+    for title in ("Deux", "Deux", "Un"):
+        assert authed.post(f"/api/tracks/{by_title[title]}/played").status_code == 204
+
+    def titles(sort: str) -> list[str]:
+        items = authed.get("/api/tracks", params={"sort": sort}).json()["items"]
+        return [t["title"] for t in items]
+
+    # Dernier écouté d'abord, jamais écouté à la fin.
+    assert titles("played") == ["Un", "Deux", "Trois"]
+    assert titles("plays") == ["Deux", "Un", "Trois"]
+
+
+def test_playlist_summary_exposes_last_played(authed: TestClient) -> None:
+    playlist = authed.post("/api/playlists", json={"name": "Route"}).json()
+    assert authed.get("/api/playlists").json()[0]["last_played_at"] is None
+    assert authed.post(f"/api/playlists/{playlist['id']}/played").status_code == 204
+    assert authed.get("/api/playlists").json()[0]["last_played_at"] is not None
+
+
 def test_edit_metadata_rewrites_a_new_file(authed: TestClient, settings: Settings) -> None:
     download(authed, fake_id("edit"), title="Vieux titre", artists=["X"], kind="official")
     drain(authed)
