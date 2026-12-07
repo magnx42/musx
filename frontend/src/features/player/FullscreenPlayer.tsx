@@ -26,7 +26,7 @@ import { player } from '@/audio/controller'
 import { useDebugMix } from '@/stores/debugMix'
 import { currentTrack, usePlayer, type QueueItem } from '@/stores/player'
 import { Cover, IconButton } from '@/ui/primitives'
-import { useLongPress } from '@/ui/useLongPress'
+import { mergeHandlers, useLongPress } from '@/ui/useLongPress'
 import { TrackActions } from '@/features/library/TrackActions'
 import type { Track } from '@/lib/types'
 
@@ -65,6 +65,11 @@ export function FullscreenPlayer() {
   )
   const closeRef = useRef<HTMLButtonElement>(null)
   const longPress = useRef<number | undefined>(undefined)
+  // Appui long / clic droit sur la pochette ou le titre : le menu du morceau, comme dans les listes.
+  const [menu, setMenu] = useState<Track | null>(null)
+  const trackPress = useLongPress(() => {
+    if (track) setMenu(track)
+  })
   // Pochette : glisser à gauche = suivant, à droite = précédent, vers le bas = fermer.
   const coverBox = useRef<HTMLDivElement>(null)
   const { previous, next } = useNeighbors()
@@ -221,9 +226,9 @@ export function FullscreenPlayer() {
             <div className="flex min-h-0 flex-1 items-center justify-center md:flex-none">
               {panel === 'cover' || window.matchMedia('(min-width: 768px)').matches ? (
                 <div
-                  {...coverSwipe.bind}
+                  {...mergeHandlers(coverSwipe.bind, trackPress)}
                   // Les voisines ne débordent jamais (PC : colonne de la file juste à côté).
-                  className="flex w-full justify-center overflow-hidden select-none"
+                  className="flex w-full justify-center overflow-hidden select-none [-webkit-touch-callout:none]"
                 >
                   <div
                     ref={coverBox}
@@ -277,7 +282,7 @@ export function FullscreenPlayer() {
                 <LyricsPanel />
               )}
             </div>
-            <div>
+            <div {...trackPress} className="select-none [-webkit-touch-callout:none]">
               <h2 className="truncate text-2xl font-semibold tracking-tight md:text-3xl">{track.title}</h2>
               <p className="truncate text-[var(--color-fg-muted)]">
                 <Link
@@ -336,6 +341,12 @@ export function FullscreenPlayer() {
           </div>
         </div>
       </div>
+      <TrackActions
+        track={menu}
+        onClose={() => {
+          setMenu(null)
+        }}
+      />
     </div>
   )
 }

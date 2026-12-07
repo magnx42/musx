@@ -441,3 +441,59 @@ test('contexte audio interrompu : la lecture repart seule', async ({ page, brows
     .toBe('running')
   await expect(bar(page).getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
 })
+
+test('lecteur plein écran : appui long ou clic droit sur la pochette ouvre le menu du morceau', async ({
+  page,
+  browserName,
+  isMobile,
+}) => {
+  await login(page)
+  const prefix = `pleinecran ${browserName} ${unique()}`
+  const [title] = await seed(page, prefix, 1)
+  await playTrack(page, prefix, title)
+  await bar(page)
+    .getByRole('button', { name: `Ouvrir le lecteur : ${title}` })
+    .click()
+  const dialog = page.getByRole('dialog', { name: 'Lecteur' })
+  // `first()` : une fois ouvert, le menu répète le titre du morceau.
+  const heading = dialog.getByRole('heading', { name: title }).first()
+  await expect(heading).toBeVisible()
+  if (isMobile) {
+    // Appui long tactile sur le titre : le doigt reste posé jusqu'à l'ouverture du menu (sous
+    // une machine chargée, le minuteur de 0,45 s peut prendre du retard), puis se relève.
+    await heading.dispatchEvent('pointerdown', { pointerType: 'touch', clientX: 40, clientY: 40 })
+    await expect(page.getByRole('button', { name: 'Lire ensuite', exact: true })).toBeVisible()
+    await heading.dispatchEvent('pointerup', { pointerType: 'touch', clientX: 40, clientY: 40 })
+  } else {
+    await heading.click({ button: 'right' })
+  }
+  await expect(page.getByRole('button', { name: 'Lire ensuite', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Ajouter à une playlist' })).toBeVisible()
+  // Toujours le même morceau : l'appui n'a ni glissé ni fermé le lecteur.
+  await expect(heading).toBeVisible()
+})
+
+test('lecteur réduit : appui long ou clic droit ouvre le menu du morceau, sans ouvrir le lecteur', async ({
+  page,
+  browserName,
+  isMobile,
+}) => {
+  await login(page)
+  const prefix = `pilule ${browserName} ${unique()}`
+  const [title] = await seed(page, prefix, 1)
+  await playTrack(page, prefix, title)
+  const chip = bar(page).getByRole('button', { name: `Ouvrir le lecteur : ${title}` })
+  await expect(chip).toBeVisible()
+  if (isMobile) {
+    // Appui long tactile maintenu jusqu'à l'ouverture du menu, relâché sur place ; le clic qui
+    // suit est avalé (il n'ouvre pas le grand lecteur).
+    await chip.dispatchEvent('pointerdown', { pointerType: 'touch', clientX: 40, clientY: 40 })
+    await expect(page.getByRole('button', { name: 'Lire ensuite', exact: true })).toBeVisible()
+    await chip.dispatchEvent('pointerup', { pointerType: 'touch', clientX: 40, clientY: 40 })
+    await chip.dispatchEvent('click')
+  } else {
+    await chip.click({ button: 'right' })
+  }
+  await expect(page.getByRole('button', { name: 'Lire ensuite', exact: true })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Lecteur' })).toHaveCount(0)
+})

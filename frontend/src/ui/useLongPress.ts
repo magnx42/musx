@@ -12,7 +12,8 @@ const MOVE_TOLERANCE_PX = 10
  */
 export function useLongPress(onLongPress: (() => void) | undefined) {
   const timer = useRef<number | undefined>(undefined)
-  const start = useRef<{ x: number; y: number } | null>(null)
+  /** Point de départ et identifiant du doigt qui appuie : seuls ses événements comptent. */
+  const start = useRef<{ x: number; y: number; id: number } | null>(null)
   const fired = useRef(false)
 
   const target = useRef<HTMLElement | null>(null)
@@ -29,7 +30,7 @@ export function useLongPress(onLongPress: (() => void) | undefined) {
     onPointerDown: (e: PointerEvent<HTMLElement>) => {
       fired.current = false
       if (e.pointerType === 'mouse') return // souris : clic droit (contextmenu)
-      start.current = { x: e.clientX, y: e.clientY }
+      start.current = { x: e.clientX, y: e.clientY, id: e.pointerId }
       const el = e.currentTarget
       target.current = el
       el.dataset.pressing = ''
@@ -48,11 +49,19 @@ export function useLongPress(onLongPress: (() => void) | undefined) {
     },
     onPointerMove: (e: PointerEvent<HTMLElement>) => {
       const s = start.current
-      if (s && Math.hypot(e.clientX - s.x, e.clientY - s.y) > MOVE_TOLERANCE_PX) cancel()
+      if (s?.id === e.pointerId && Math.hypot(e.clientX - s.x, e.clientY - s.y) > MOVE_TOLERANCE_PX) cancel()
     },
-    onPointerUp: cancel,
-    onPointerCancel: cancel,
-    onPointerLeave: cancel,
+    // Un autre pointeur ne compte pas : le toucher qui vient d'ouvrir un panneau (lecteur plein
+    // écran) « quitte » encore les éléments qui glissent sous lui et annulait l'appui en cours.
+    onPointerUp: (e: PointerEvent<HTMLElement>) => {
+      if (start.current?.id === e.pointerId) cancel()
+    },
+    onPointerCancel: (e: PointerEvent<HTMLElement>) => {
+      if (start.current?.id === e.pointerId) cancel()
+    },
+    onPointerLeave: (e: PointerEvent<HTMLElement>) => {
+      if (start.current?.id === e.pointerId) cancel()
+    },
     onContextMenu: (e: MouseEvent<HTMLElement>) => {
       e.preventDefault()
       // Tactile : le minuteur a déjà ouvert le menu ; souris : clic droit.
@@ -66,4 +75,23 @@ export function useLongPress(onLongPress: (() => void) | undefined) {
       }
     },
   }
+}
+
+/**
+ * Combine deux jeux de gestionnaires d'événements sur un même élément (ex. glisser + appui long
+ * sur la pochette) : chaque événement appelle les deux, dans l'ordre.
+ */
+export function mergeHandlers<T extends object>(first: T, second: object): T {
+  const merged = { ...first } as Record<string, unknown>
+  for (const [key, handler] of Object.entries(second)) {
+    const previous = merged[key]
+    merged[key] =
+      typeof previous === 'function' && typeof handler === 'function'
+        ? (event: unknown) => {
+            ;(previous as (e: unknown) => void)(event)
+            ;(handler as (e: unknown) => void)(event)
+          }
+        : handler
+  }
+  return merged as T
 }

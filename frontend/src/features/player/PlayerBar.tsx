@@ -1,5 +1,5 @@
 import { ChevronUp, ListMusic } from 'lucide-react'
-import { useRef, type CSSProperties } from 'react'
+import { useRef, useState, type CSSProperties } from 'react'
 
 import { player } from '@/audio/controller'
 import { t } from '@/lib/i18n'
@@ -7,7 +7,9 @@ import type { Track } from '@/lib/types'
 import { currentTrack, usePlayer } from '@/stores/player'
 import { CastButton } from '@/features/cast/CastButton'
 import { TogetherButton } from '@/features/together/Together'
+import { TrackActions } from '@/features/library/TrackActions'
 import { Cover, IconButton } from '@/ui/primitives'
+import { mergeHandlers, useLongPress } from '@/ui/useLongPress'
 
 import { PlayPauseButton, SeekBar, ShuffleRepeat, TransportButtons, VolumeControl } from './Controls'
 import { useNeighbors } from './useNeighbors'
@@ -31,6 +33,11 @@ export function PlayerBar() {
     canLeft: next !== null,
     canRight: previous !== null,
   })
+  // Appui long / clic droit sur la pilule : le menu du morceau en cours, comme dans les listes.
+  const [menu, setMenu] = useState<Track | null>(null)
+  const press = useLongPress(() => {
+    if (track) setMenu(track)
+  })
 
   return (
     <div
@@ -39,9 +46,9 @@ export function PlayerBar() {
       aria-label={t('Lecteur', 'Player')}
     >
       <div
-        {...swipe.bind}
+        {...mergeHandlers(swipe.bind, press)}
         // Mobile : pilule flottante. PC : lecteur ancré pleine largeur, en trois zones.
-        className="glass-bar relative mx-auto flex h-16 items-center gap-3 overflow-hidden rounded-[var(--radius-pill)] pr-2 pl-2 shadow-2xl shadow-black/40 md:grid md:h-20 md:max-w-[1680px] md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1fr)] md:gap-6 md:rounded-[1.75rem] md:px-4"
+        className="glass-bar relative mx-auto flex h-16 items-center gap-3 overflow-hidden select-none [-webkit-touch-callout:none] rounded-[var(--radius-pill)] pr-2 pl-2 shadow-2xl shadow-black/40 md:grid md:h-20 md:max-w-[1680px] md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1fr)] md:gap-6 md:rounded-[1.75rem] md:px-4"
       >
         {/* Progression fine (mobile) */}
         <div
@@ -134,6 +141,12 @@ export function PlayerBar() {
           </IconButton>
         </div>
       </div>
+      <TrackActions
+        track={menu}
+        onClose={() => {
+          setMenu(null)
+        }}
+      />
     </div>
   )
 }
