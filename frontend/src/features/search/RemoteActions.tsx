@@ -14,9 +14,12 @@ import { Dialog, Mosaic, PrimaryButton, inputClass } from '@/ui/primitives'
 export function RemoteActions({
   target: requested,
   onClose,
+  onAction,
 }: {
   target: RemoteTarget | null
   onClose: () => void
+  /** Une action a été choisie (la recherche l'ajoute à son historique). */
+  onAction?: (target: RemoteTarget) => void
 }) {
   const [shown, setShown] = useState(requested)
   if (requested && requested !== shown) setShown(requested)
@@ -29,7 +32,10 @@ export function RemoteActions({
   }
 
   const act = (action: RemoteAction) => {
-    if (target) remote(target, action)
+    if (target) {
+      remote(target, action)
+      onAction?.(target)
+    }
     onClose()
   }
 

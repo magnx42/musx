@@ -162,19 +162,25 @@ export class AudioEngine {
    * autorisé que sur un élément déjà joué après un geste. Au toucher, on fait jouer un court
    * silence aux decks encore vierges : la lecture différée passera.
    */
-  unlock() {
+  unlock(report = false) {
     this.ensureContext()
     for (const deck of this.decks ?? []) {
       const element = deck.element
       if (element.src && !isSilent(element.src)) continue // déjà utilisé : autorisé
       element.src = silentWav()
+      const label = element.dataset.deck ?? '?'
       void element
         .play()
         .then(() => {
           // Un vrai morceau a pu prendre l'élément entre-temps : ne surtout pas le couper.
           if (isSilent(element.src)) element.pause()
+          if (report) this.diagnostic('lecteur déverrouillé', { deck: label })
         })
-        .catch(() => undefined)
+        .catch((error: unknown) => {
+          // AbortError : un vrai morceau l'a pris aussitôt (normal) ; sinon, iOS a refusé.
+          if (report && !(error instanceof DOMException && error.name === 'AbortError'))
+            this.diagnostic('déverrouillage refusé', { deck: label, error: String(error) })
+        })
     }
   }
 
@@ -274,7 +280,7 @@ export class AudioEngine {
     // Contexte créé dans un geste : on y fait jouer un silence aux DEUX decks. iOS ne rattache
     // l'écran verrouillé (titre, lecture/pause, voiture) qu'à un élément déjà lancé par un geste ;
     // sans ça, un morceau sur deux (celui du deck jamais touché) s'y affichait « en pause ».
-    if (!this.bufferPlayback) this.unlock()
+    if (!this.bufferPlayback) this.unlock(true)
     return context
   }
 

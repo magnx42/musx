@@ -417,13 +417,16 @@ test('pause imposée par le système (appel, voiture) : le lecteur le montre, pu
 
   // iOS met l'élément en pause (interruption) : l'app ne doit plus se croire en lecture, sinon
   // le bouton de la voiture enverrait « pause » au lieu de « lecture ».
-  expect(await page.evaluate(`(() => { const a = ${PLAYING_AUDIO}; a?.pause(); return Boolean(a) })()`)).toBe(
-    true,
-  )
+  expect(
+    await page.evaluate(
+      `(() => { const a = ${PLAYING_AUDIO}; window.__paused = a; a?.pause(); return Boolean(a) })()`,
+    ),
+  ).toBe(true)
   await expect(bar(page).getByRole('button', { name: 'Lecture', exact: true })).toBeVisible()
 
   // Fin d'interruption : le système relance l'élément, l'app suit.
-  await page.evaluate(`[...window.__audios].find((a) => a.paused && a.src.includes('/media/'))?.play()`)
+  // Le même élément que celui mis en pause (pas une recherche qui pourrait ne rien trouver).
+  expect(await page.evaluate(`window.__paused.play().then(() => true)`)).toBe(true)
   await expect(bar(page).getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
   const before = await position(page)
   await expect.poll(() => position(page), { timeout: 10_000 }).toBeGreaterThan(before + 0.5)

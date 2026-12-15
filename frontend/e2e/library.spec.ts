@@ -226,3 +226,31 @@ test('recherche : un nom d’artiste met sa page en tête, et chaque artiste est
   await page.getByRole('link', { name: 'Artiste Test', exact: true }).first().click()
   await expect(page).toHaveURL(/\/library\/artist\/Artiste%20Test$/)
 })
+
+test('recherche : les sons lancés et artistes ouverts restent dans les récents, qu’on peut effacer', async ({
+  page,
+  browserName,
+}) => {
+  await login(page)
+  const query = `recent ${browserName} ${letters()}`
+  // Les résultats factices mettent une majuscule à chaque mot.
+  const title = query.replace(/\b\w/g, (c) => c.toUpperCase())
+  await page.goto(`/search?q=${encodeURIComponent(query)}`)
+  await page.getByRole('button', { name: `Lire ${title}`, exact: true }).click()
+  // Artiste ouvert depuis sa carte.
+  await page.getByRole('searchbox').fill('artiste test')
+  await page.getByRole('link', { name: /^Artiste\s*Artiste Test/ }).click()
+  await expect(page).toHaveURL(/\/library\/artist\//)
+
+  await page.goto('/search')
+  const recents = page.getByRole('region', { name: 'Récents' })
+  await expect(recents).toBeVisible()
+  // Le plus récent en tête : l'artiste, puis le son.
+  await expect(recents.getByRole('link', { name: /Artiste Test/ }).first()).toBeVisible()
+  await expect(recents.getByRole('button', { name: `Lire ${title}`, exact: true })).toBeVisible()
+  await page.screenshot({ path: `test-results/recents-${browserName}.png` })
+
+  await recents.getByRole('button', { name: 'Effacer' }).click()
+  await expect(page.getByRole('region', { name: 'Récents' })).toHaveCount(0)
+  await expect(page.getByText('Cherche un morceau')).toBeVisible()
+})

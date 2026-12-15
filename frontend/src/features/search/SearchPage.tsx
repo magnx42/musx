@@ -1,4 +1,4 @@
-import { Check, ChevronRight, LoaderCircle, MoreHorizontal, Search, X } from 'lucide-react'
+import { Check, ChevronRight, History, LoaderCircle, MoreHorizontal, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
@@ -7,7 +7,17 @@ import { remote, useRemote, type RemoteTarget } from '@/audio/remote'
 import { t } from '@/lib/i18n'
 import { useDownloads, useSearch, useSearchArtist } from '@/lib/queries'
 import type { ArtistMatch, Job, SearchResult } from '@/lib/types'
-import { Cover, EmptyState, FlagBadge, IconButton, KindBadge, Skeleton, inputClass } from '@/ui/primitives'
+import { artistEntry, songEntry, useSearchHistory, type SearchHistoryEntry } from '@/stores/searchHistory'
+import {
+  Cover,
+  EmptyState,
+  FlagBadge,
+  GhostButton,
+  IconButton,
+  KindBadge,
+  Skeleton,
+  inputClass,
+} from '@/ui/primitives'
 import { useLongPress } from '@/ui/useLongPress'
 
 import { RemoteActions } from './RemoteActions'
@@ -46,7 +56,20 @@ export function SearchPage() {
   const search = useSearch(urlQuery)
   // « Nekfeu » : sa page en tête, ses sons dessous. Un titre : les sons d'abord, sans carte.
   const artist = useSearchArtist(urlQuery)
-  const [menu, setMenu] = useState<RemoteTarget | null>(null)
+  const [menu, setMenu] = useState<{ target: RemoteTarget; result: SearchResult } | null>(null)
+  // Historique : ce qu'on a lancé ou ouvert depuis la recherche (sons, artistes), 20 au plus.
+  const history = useSearchHistory((s) => s.entries)
+  const addHistory = useSearchHistory((s) => s.add)
+  const clearHistory = useSearchHistory((s) => s.clear)
+  const onMenu = (target: RemoteTarget, result: SearchResult) => {
+    setMenu({ target, result })
+  }
+  const onPlayed = (result: SearchResult) => {
+    addHistory(songEntry(result))
+  }
+  const onArtist = (name: string, photoUrl: string | null = null) => {
+    addHistory(artistEntry(name, photoUrl))
+  }
   const downloads = useDownloads()
   const jobsByVideo = useMemo(() => {
     const map = new Map<string, Job>()
@@ -105,7 +128,18 @@ export function SearchPage() {
         )}
       </form>
 
-      {!urlQuery && (
+      {!urlQuery && history.length > 0 && (
+        <SearchHistory
+          entries={history}
+          jobsByVideo={jobsByVideo}
+          onClear={clearHistory}
+          onMenu={onMenu}
+          onPlayed={onPlayed}
+          onArtist={onArtist}
+        />
+      )}
+
+      {!urlQuery && history.length === 0 && (
         <EmptyState
           title={t('Cherche un morceau', 'Search for a track')}
           body={t(
@@ -146,7 +180,14 @@ export function SearchPage() {
         />
       )}
 
-      {artist.data && search.data && <ArtistCard artist={artist.data} />}
+      {artist.data && search.data && (
+        <ArtistCard
+          artist={artist.data}
+          onOpen={() => {
+            if (artist.data) onArtist(artist.data.name, artist.data.photo_url)
+          }}
+        />
+      )}
 
       {search.data && search.data.length > 0 && (
         <ul className={`space-y-1.5 transition-opacity ${search.isPlaceholderData ? 'opacity-60' : ''}`}>
@@ -155,15 +196,20 @@ export function SearchPage() {
               key={result.youtube_id}
               result={result}
               job={jobsByVideo.get(result.youtube_id)}
-              onMenu={setMenu}
+              onMenu={onMenu}
+              onPlayed={onPlayed}
+              onArtist={onArtist}
             />
           ))}
         </ul>
       )}
       <RemoteActions
-        target={menu}
+        target={menu?.target ?? null}
         onClose={() => {
           setMenu(null)
+        }}
+        onAction={() => {
+          if (menu) onPlayed(menu.result)
         }}
       />
     </section>
@@ -174,17 +220,21 @@ function ResultRow({
   result,
   job,
   onMenu,
+  onPlayed,
+  onArtist,
 }: {
   result: SearchResult
   job: Job | undefined
-  onMenu: (target: RemoteTarget) => void
+  onMenu: (target: RemoteTarget, result: SearchResult) => void
+  onPlayed: (result: SearchResult) => void
+  onArtist: (name: string) => void
 }) {
   const pending = useRemote((s) => s.pending[result.youtube_id])
   const trackId =
     result.track_id ?? (job?.status === 'done' || job?.status === 'duplicate' ? job.track_id : null)
   const target: RemoteTarget = { song: result, trackId }
   const longPress = useLongPress(() => {
-    onMenu(target)
+    onMenu(target, result)
   })
   const downloading =
     pending !== undefined ||
@@ -201,6 +251,7 @@ function ResultRow({
         {...longPress}
         onClick={() => {
           remote(target, { kind: 'play' })
+          onPlayed(result)
         }}
         aria-label={t(`Lire ${result.title}`, `Play ${result.title}`)}
         className="absolute inset-0 rounded-2xl"
@@ -216,6 +267,9 @@ function ResultRow({
                 {i > 0 && ', '}
                 <Link
                   to={`/library/artist/${encodeURIComponent(name)}`}
+                  onClick={() => {
+                    onArtist(name)
+                  }}
                   className="pointer-events-auto underline-offset-4 hover:text-[var(--color-fg)] hover:underline"
                 >
                   {name}
@@ -258,7 +312,7 @@ function ResultRow({
         <IconButton
           label={t(`Actions pour ${result.title}`, `Actions for ${result.title}`)}
           onClick={() => {
-            onMenu(target)
+            onMenu(target, result)
           }}
         >
           <MoreHorizontal className="size-5" />
@@ -269,10 +323,11 @@ function ResultRow({
 }
 
 /** Carte de l'artiste recherché, en tête : sa page (photo, ses titres, ses albums). */
-function ArtistCard({ artist }: { artist: ArtistMatch }) {
+function ArtistCard({ artist, onOpen }: { artist: ArtistMatch; onOpen: () => void }) {
   return (
     <Link
       to={`/library/artist/${encodeURIComponent(artist.name)}`}
+      onClick={onOpen}
       className="glass flex items-center gap-4 rounded-[var(--radius-card)] p-3 transition-colors hover:bg-white/8 md:p-4"
     >
       <Cover src={artist.photo_url} rounded="rounded-full" className="size-16 shrink-0 md:size-20" />
@@ -287,5 +342,65 @@ function ArtistCard({ artist }: { artist: ArtistMatch }) {
       </span>
       <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-[var(--color-fg-muted)]" />
     </Link>
+  )
+}
+
+/** Récents : sons lancés et artistes ouverts depuis la recherche, du plus récent au plus ancien. */
+function SearchHistory({
+  entries,
+  jobsByVideo,
+  onClear,
+  onMenu,
+  onPlayed,
+  onArtist,
+}: {
+  entries: SearchHistoryEntry[]
+  jobsByVideo: Map<string, Job>
+  onClear: () => void
+  onMenu: (target: RemoteTarget, result: SearchResult) => void
+  onPlayed: (result: SearchResult) => void
+  onArtist: (name: string, photoUrl?: string | null) => void
+}) {
+  return (
+    <section aria-labelledby="search-history" className="space-y-2">
+      <div className="flex items-center justify-between gap-3">
+        <h2 id="search-history" className="flex items-center gap-2 text-xl font-semibold tracking-tight">
+          <History aria-hidden="true" className="size-5 text-[var(--color-fg-muted)]" />
+          {t('Récents', 'Recent')}
+        </h2>
+        <GhostButton onClick={onClear}>{t('Effacer', 'Clear')}</GhostButton>
+      </div>
+      <ul className="space-y-1.5">
+        {entries.map((entry) =>
+          entry.kind === 'song' ? (
+            <ResultRow
+              key={entry.key}
+              result={entry.result}
+              job={jobsByVideo.get(entry.result.youtube_id)}
+              onMenu={onMenu}
+              onPlayed={onPlayed}
+              onArtist={onArtist}
+            />
+          ) : (
+            <li key={entry.key}>
+              <Link
+                to={`/library/artist/${encodeURIComponent(entry.name)}`}
+                onClick={() => {
+                  onArtist(entry.name, entry.photoUrl)
+                }}
+                className="flex items-center gap-3 rounded-2xl p-2 transition-colors hover:bg-white/5 md:gap-4 md:p-3"
+              >
+                <Cover src={entry.photoUrl} rounded="rounded-full" className="size-14 shrink-0 md:size-16" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{entry.name}</span>
+                  <span className="block text-sm text-[var(--color-fg-muted)]">{t('Artiste', 'Artist')}</span>
+                </span>
+                <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-[var(--color-fg-muted)]" />
+              </Link>
+            </li>
+          ),
+        )}
+      </ul>
+    </section>
   )
 }

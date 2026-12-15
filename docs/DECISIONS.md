@@ -342,3 +342,8 @@ Format court : contexte → décision → conséquences. Les plus récentes en b
 - Cause probable : les deux decks alternent à chaque morceau ; iOS ne rattache l'écran verrouillé qu'à un élément lancé au moins une fois dans un geste. Seul le deck du premier morceau l'était : l'autre jouait sans que l'écran verrouillé suive.
 - Décision : à la création du contexte audio (toujours dans un geste), un silence est joué sur les deux decks ; à la fin de chaque transition, l'état « en lecture », le titre et la position sont redonnés à iOS. Non vérifiable hors iPhone réel.
 - Recherche : `GET /api/search/artist?q=` renvoie l'artiste YouTube Music dont le nom est exactement la requête (casse et accents ignorés), appelé en parallèle des morceaux ; sa carte s'affiche en tête et mène à sa page. Une requête de titre ne renvoie rien : les morceaux restent en tête. Les noms d'artistes de chaque résultat sont des liens vers leur page (la ligne reste un bouton « Lire » qui la couvre : un lien ne peut pas être dans un bouton).
+
+## D-062 · Historique de recherche
+- Ce qu'on a lancé ou ouvert depuis la recherche (son lu, action de son menu, artiste ouvert depuis sa carte ou un lien) s'affiche dans « Récents » quand le champ est vide, du plus récent au plus ancien, sans doublon, 20 au plus, avec « Effacer ».
+- Gardé sur l'appareil (`localStorage`, comme la file et la radio) : pas de table ni de synchronisation entre appareils pour l'instant. Les albums n'y entrent pas : la recherche n'affiche pas encore d'albums cliquables.
+- Diagnostic écran verrouillé (D-061) : le déverrouillage des deux lecteurs au premier geste part au journal (`audio : lecteur déverrouillé` / `déverrouillage refusé`).
