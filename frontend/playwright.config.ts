@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { defineConfig, devices } from '@playwright/test'
 
 const WEB_PORT = 3100
-const API_PORT = 8765
+// Réglable : un autre programme peut déjà occuper 8765 sur la machine.
+const API_PORT = Number(process.env.E2E_API_PORT ?? 8765)
 const PREVIEW_PORT = 3101
 // Liens d'invitation créés par le back-end e2e (`musix invite --no-email`), lus par les tests.
 process.env.E2E_INVITES_DIR ??= join(tmpdir(), 'musix-e2e-invites')

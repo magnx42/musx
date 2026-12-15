@@ -81,6 +81,8 @@ const RESUME_GRACE_MS = 1500
 const WATCHDOG_MS = 2000
 /** Position immobile alors qu'on joue (réseau coupé, sans erreur) : on recharge après ce délai. */
 const STALL_LIMIT_MS = 8000
+/** Après une interruption (appel, alarme), reprise automatique si elle se termine dans ce délai. */
+const INTERRUPTION_RESUME_MS = 30 * 60_000
 /** Reprises après une coupure réseau : délais croissants, puis pause. */
 const NETWORK_RETRY_MS = [1500, 3000, 6000, 10_000, 15_000, 20_000]
 
@@ -130,6 +132,13 @@ export class AudioEngine {
    * Sert à reconnaître une pause imposée par iOS (appel, Siri, GPS, sortie Bluetooth changée).
    */
   private wantPlaying = false
+  /**
+   * Pause imposée par le système (appel, alarme, Siri) : la musique reprend seule quand iOS rend
+   * le son. Effacé par toute action de l'utilisateur.
+   */
+  private interrupted: { since: number } | null = null
+  /** Contexte audio qu'iOS n'a pas voulu relancer : le prochain geste le reconstruit. */
+  private contextStuck = false
   /** Transition lancée, en attente du chargement de B (réseau lent). */
   private transitionPending = false
   private recovery: { trackId: number; attempt: number; timer: number | undefined } | null = null
@@ -139,6 +148,12 @@ export class AudioEngine {
 
   constructor(events: EngineEvents) {
     this.events = events
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => {
+        // Réseau revenu : la reprise en attente part tout de suite.
+        if (this.recovery) this.retryNow()
+      })
+    }
   }
 
   /** À appeler dans un geste utilisateur (iOS n'autorise l'audio qu'ainsi). */
@@ -198,8 +213,19 @@ export class AudioEngine {
 
   ensureContext(): AudioContext {
     if (this.context) {
-      if (this.context.state !== 'running') void this.context.resume()
-      return this.context
+      const state = this.context.state as string
+      if (state === 'running') {
+        this.contextStuck = false
+        return this.context
+      }
+      // Toujours interrompu après un appel, ou relance déjà refusée : iOS ne le rendra pas. On
+      // repart d'un contexte neuf, créé dans ce geste (sinon : lecture sans son jusqu'à fermer
+      // l'app). Le contrôleur relance alors le morceau à sa position.
+      if (state !== 'interrupted' && !this.contextStuck) {
+        void this.context.resume()
+        return this.context
+      }
+      this.rebuild()
     }
     const audioSession = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
     if (audioSession) {
@@ -229,12 +255,9 @@ export class AudioEngine {
       master.connect(limiter).connect(context.destination)
     }
     context.addEventListener('statechange', () => {
-      this.onContextState()
+      if (this.context === context) this.onContextState()
     })
-    window.addEventListener('online', () => {
-      // Réseau revenu : la reprise en attente part tout de suite.
-      if (this.recovery) this.retryNow()
-    })
+    window.clearInterval(this.watchdog)
     this.watchdog = window.setInterval(() => {
       this.checkHealth()
     }, WATCHDOG_MS)
@@ -350,6 +373,7 @@ export class AudioEngine {
     this.ensureContext()
     const generation = ++this.generation
     this.wantPlaying = autoplay
+    this.interrupted = null
     this.cancelRecovery()
     this.disarm()
     this.finishTransition()
@@ -397,10 +421,12 @@ export class AudioEngine {
   }
 
   async resume(): Promise<void> {
+    // Avant de lire le deck : un contexte bloqué est reconstruit ici (decks neufs, sans morceau).
+    this.ensureContext()
     const deck = this.active
     if (!deck?.track) return
-    this.ensureContext()
     this.wantPlaying = true
+    this.interrupted = null
     await this.context?.resume().catch(() => undefined)
     await deck.play()
     deck.rampGain(1, START_FADE_S)
@@ -410,6 +436,7 @@ export class AudioEngine {
 
   pause() {
     this.wantPlaying = false
+    this.interrupted = null
     this.cancelRecovery()
     this.disarm()
     this.finishTransition()
@@ -505,6 +532,7 @@ export class AudioEngine {
   stop() {
     this.generation++
     this.wantPlaying = false
+    this.interrupted = null
     this.cancelRecovery()
     this.disarm()
     this.finishTransition()
@@ -909,8 +937,58 @@ export class AudioEngine {
     const context = this.context
     if (!context) return
     this.diagnostic('contexte audio')
-    if (context.state === 'running' || context.state === 'closed' || !this.wantPlaying) return
+    if (context.state === 'running') {
+      this.contextStuck = false
+      this.resumeAfterInterruption()
+      return
+    }
+    if (context.state === 'closed' || !this.wantPlaying) return
     this.reviveContext()
+  }
+
+  /**
+   * Fin d'appel ou d'alarme : iOS rend le contexte audio, la musique repart d'elle-même. Pas
+   * après un casque ou une voiture débranchés (le contexte n'a pas été interrompu) : là, la pause
+   * reste, comme dans toute app de musique.
+   */
+  private resumeAfterInterruption() {
+    const interrupted = this.interrupted
+    const deck = this.active
+    if (!interrupted || this.wantPlaying || !deck?.track) return
+    this.interrupted = null
+    if (Date.now() - interrupted.since > INTERRUPTION_RESUME_MS) return
+    this.diagnostic('fin d’interruption : reprise')
+    this.resume().catch((error: unknown) => {
+      this.diagnostic('reprise refusée', { error: error instanceof Error ? error.message : String(error) })
+      this.wantPlaying = false
+      this.events.onPlayingChange(false)
+    })
+  }
+
+  /**
+   * Contexte audio à remplacer : decks et contexte libérés, puis recréés par `ensureContext`.
+   * Un élément <audio> ne se branche qu'une fois sur un contexte : les decks sont neufs aussi.
+   */
+  private rebuild() {
+    this.diagnostic('contexte audio bloqué : reconstruction')
+    this.generation++
+    this.wantPlaying = false
+    this.interrupted = null
+    this.contextStuck = false
+    this.cancelRecovery()
+    this.disarm()
+    this.finishTransition()
+    window.clearInterval(this.tempoReturn)
+    for (const deck of this.decks ?? []) deck.unload()
+    this.prepared = null
+    window.clearInterval(this.watchdog)
+    const old = this.context
+    this.context = null
+    this.decks = null
+    this.master = null
+    this.output = null
+    void old?.close().catch(() => undefined)
+    this.events.onPlayingChange(false)
   }
 
   private reviveContext() {
@@ -919,18 +997,28 @@ export class AudioEngine {
     void context.resume().catch(() => undefined)
     window.setTimeout(() => {
       if (this.context !== context || !this.wantPlaying) return
-      if ((context.state as string) !== 'running') this.systemPause(`contexte audio ${context.state}`)
+      if ((context.state as string) === 'running') return
+      this.contextStuck = true
+      this.systemPause(`contexte audio ${context.state}`)
     }, RESUME_GRACE_MS)
   }
 
-  /** La lecture s'est arrêtée sans l'utilisateur : l'app le reflète (lecteur, écran verrouillé). */
-  private systemPause(reason: string) {
+  /**
+   * La lecture s'est arrêtée sans l'utilisateur : l'app le reflète (lecteur, écran verrouillé).
+   * `resumable` : interruption (appel, alarme) dont la fin relancera la musique.
+   */
+  private systemPause(reason: string, resumable = true) {
     if (!this.wantPlaying) return
     this.wantPlaying = false
+    this.interrupted = resumable ? { since: Date.now() } : null
     this.diagnostic(reason)
     this.disarm()
     this.finishTransition()
-    this.active?.pause()
+    // Déjà en pause (iOS l'a fait) : surtout ne pas rappeler pause(). Pendant une interruption,
+    // WebKit retient alors « l'app a mis en pause » et ne relance plus le morceau à la fin de
+    // l'appel.
+    const element = this.active?.element
+    if (element && !element.paused) element.pause()
     this.events.onPlayingChange(false)
   }
 
@@ -975,7 +1063,7 @@ export class AudioEngine {
     const delay = NETWORK_RETRY_MS[attempt]
     if (delay === undefined) {
       this.recovery = null
-      this.systemPause('connexion perdue')
+      this.systemPause('connexion perdue', false)
       this.events.onNetworkLost?.(track)
       return
     }
@@ -1062,6 +1150,7 @@ export class AudioEngine {
       // Reprise par le système (fin d'interruption iOS) : l'app se remet en lecture avec lui.
       if (isSilent(deck.element.src) || deck !== this.active || !deck.track || this.wantPlaying) return
       this.wantPlaying = true
+      this.interrupted = null
       this.diagnostic('reprise par le système')
       void this.context?.resume().catch(() => undefined)
       if (deck.gain.gain.value < 0.999) deck.rampGain(1, START_FADE_S)

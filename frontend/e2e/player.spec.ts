@@ -497,3 +497,54 @@ test('lecteur réduit : appui long ou clic droit ouvre le menu du morceau, sans 
   await expect(page.getByRole('button', { name: 'Lire ensuite', exact: true })).toBeVisible()
   await expect(page.getByRole('dialog', { name: 'Lecteur' })).toHaveCount(0)
 })
+
+test('appel terminé : la musique reprend seule (pas après un simple débranchement)', async ({
+  page,
+  browserName,
+}) => {
+  await page.addInitScript(TRACK_AUDIO)
+  await login(page)
+  const prefix = `appel ${browserName} ${unique()}`
+  const [title] = await seed(page, prefix, 1)
+  await playTrack(page, prefix, title)
+  await expect.poll(() => position(page), { timeout: 10_000 }).toBeGreaterThan(0.5)
+  // Début d'appel : iOS met le morceau en pause.
+  await page.evaluate(`${PLAYING_AUDIO}?.pause()`)
+  await expect(bar(page).getByRole('button', { name: 'Lecture', exact: true })).toBeVisible()
+  // Sans fin d'interruption (casque débranché, par exemple), la pause reste.
+  await page.waitForTimeout(2500)
+  await expect(bar(page).getByRole('button', { name: 'Lecture', exact: true })).toBeVisible()
+  // Fin d'appel : iOS interrompt puis rend le contexte audio ; la musique repart d'elle-même.
+  await page.evaluate(
+    `(async () => { const c = window.__musix.player.audioContext; await c.suspend(); await c.resume() })()`,
+  )
+  await expect(bar(page).getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  const before = await position(page)
+  await expect.poll(() => position(page), { timeout: 10_000 }).toBeGreaterThan(before + 0.5)
+})
+
+test('contexte audio bloqué après une interruption : « lecture » le reconstruit, avec le son', async ({
+  page,
+  browserName,
+}) => {
+  await login(page)
+  const prefix = `bloque ${browserName} ${unique()}`
+  const [title] = await seed(page, prefix, 1)
+  await playTrack(page, prefix, title)
+  await expect.poll(() => position(page), { timeout: 10_000 }).toBeGreaterThan(1)
+  // iOS ne relance plus ce contexte : resume() ne répond jamais.
+  await page.evaluate(
+    `(() => { const c = window.__musix.player.audioContext; window.__stuck = c; c.resume = () => new Promise(() => {}); return c.suspend() })()`,
+  )
+  await expect(bar(page).getByRole('button', { name: 'Lecture', exact: true })).toBeVisible()
+  const paused = await position(page)
+  await bar(page).getByRole('button', { name: 'Lecture', exact: true }).click()
+  await expect(bar(page).getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  // Nouveau contexte, qui tourne, et le morceau repart d'où il était.
+  expect(await page.evaluate(`window.__musix.player.audioContext !== window.__stuck`)).toBe(true)
+  await expect
+    .poll(() => page.evaluate(`window.__musix.player.audioContext.state`), { timeout: 5_000 })
+    .toBe('running')
+  await expect.poll(() => position(page), { timeout: 10_000 }).toBeGreaterThan(paused + 0.5)
+  expect(paused).toBeGreaterThan(0.5)
+})
