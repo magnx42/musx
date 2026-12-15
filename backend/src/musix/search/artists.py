@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from musix.search.ranking import Candidate
+from musix.search.ranking import Candidate, normalize
 from musix.youtube.thumbnails import best_thumbnail, resized
 
 #: Photo de l'artiste (carrée, recadrée par Google).
@@ -22,6 +22,29 @@ class Release:
     year: str | None
     thumbnail: str | None
     kind: str  # album | single
+
+
+@dataclass
+class ArtistMatch:
+    """Artiste dont le nom correspond exactement à une recherche (carte en tête des résultats)."""
+
+    name: str
+    photo_url: str | None
+
+
+def artist_match(hits: list[dict[str, Any]], query: str) -> ArtistMatch | None:
+    """Le premier artiste YouTube Music dont le nom est la requête (casse et accents ignorés).
+    Une requête de titre (« nekfeu on verra ») ne correspond à aucun : les morceaux restent
+    en tête."""
+    wanted = normalize(query)
+    if not wanted:
+        return None
+    for hit in hits:
+        name = str(hit.get("artist") or "").strip()
+        if name and normalize(name) == wanted:
+            photo = _square(best_thumbnail(hit.get("thumbnails")), 240)
+            return ArtistMatch(name=name, photo_url=photo)
+    return None
 
 
 @dataclass

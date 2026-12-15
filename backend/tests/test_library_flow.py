@@ -52,6 +52,31 @@ def test_search_returns_ranked_results(authed: TestClient) -> None:
     assert all(r["track_id"] is None for r in results)
 
 
+def test_search_artist_only_for_an_exact_artist_name(authed: TestClient) -> None:
+    # « Artiste Test » est l'artiste des résultats factices : sa carte passe en tête.
+    found = authed.get("/api/search/artist", params={"q": "  artiste   TEST "}).json()
+    assert found == {"name": "Artiste Test", "photo_url": None}
+    # Un titre (ou un artiste inconnu) : pas de carte, les morceaux restent en tête.
+    assert authed.get("/api/search/artist", params={"q": "montoya"}).json() is None
+
+
+def test_artist_match_ignores_case_accents_and_title_queries() -> None:
+    from musix.search.artists import artist_match
+
+    hits: list[dict[str, Any]] = [
+        {"artist": "Nekfeu", "thumbnails": [{"url": "https://x/a=w60-h60", "width": 60}]},
+        {"artist": "Nekfeu & Friends"},
+    ]
+    match = artist_match(hits, "NEKFEU")
+    assert match is not None
+    assert match.name == "Nekfeu"
+    assert match.photo_url == "https://x/a=w240-h240-p-l90-rj"
+    assert artist_match([{"artist": "Aya Nakamura"}], "aya nakamura") is not None
+    assert artist_match([{"artist": "Beyoncé"}], "beyonce") is not None
+    assert artist_match(hits, "nekfeu on verra") is None
+    assert artist_match(hits, "   ") is None
+
+
 def test_search_requires_auth(client: TestClient) -> None:
     assert client.get("/api/search", params={"q": "x"}).status_code == 401
 

@@ -1,12 +1,12 @@
-import { Check, LoaderCircle, MoreHorizontal, Search, X } from 'lucide-react'
+import { Check, ChevronRight, LoaderCircle, MoreHorizontal, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 
 import { formatDuration } from '@/lib/format'
 import { remote, useRemote, type RemoteTarget } from '@/audio/remote'
 import { t } from '@/lib/i18n'
-import { useDownloads, useSearch } from '@/lib/queries'
-import type { Job, SearchResult } from '@/lib/types'
+import { useDownloads, useSearch, useSearchArtist } from '@/lib/queries'
+import type { ArtistMatch, Job, SearchResult } from '@/lib/types'
 import { Cover, EmptyState, FlagBadge, IconButton, KindBadge, Skeleton, inputClass } from '@/ui/primitives'
 import { useLongPress } from '@/ui/useLongPress'
 
@@ -44,6 +44,8 @@ export function SearchPage() {
   }, [urlQuery])
 
   const search = useSearch(urlQuery)
+  // « Nekfeu » : sa page en tête, ses sons dessous. Un titre : les sons d'abord, sans carte.
+  const artist = useSearchArtist(urlQuery)
   const [menu, setMenu] = useState<RemoteTarget | null>(null)
   const downloads = useDownloads()
   const jobsByVideo = useMemo(() => {
@@ -144,6 +146,8 @@ export function SearchPage() {
         />
       )}
 
+      {artist.data && search.data && <ArtistCard artist={artist.data} />}
+
       {search.data && search.data.length > 0 && (
         <ul className={`space-y-1.5 transition-opacity ${search.isPlaceholderData ? 'opacity-60' : ''}`}>
           {search.data.map((result) => (
@@ -182,15 +186,16 @@ function ResultRow({
   const longPress = useLongPress(() => {
     onMenu(target)
   })
-  const subtitle = [result.artists.join(', '), result.album].filter(Boolean).join(' · ')
   const downloading =
     pending !== undefined ||
     (job !== undefined && ['queued', 'downloading', 'processing'].includes(job.status))
   const progress = pending?.progress ?? job?.progress ?? 0
 
   return (
-    <li className="group flex items-center gap-1 rounded-2xl transition-colors hover:bg-white/5">
-      {/* Toute la ligne : lire (télécharge d'abord si besoin, ~10 s, puis joue). */}
+    <li className="group relative flex items-center gap-1 rounded-2xl transition-colors hover:bg-white/5">
+      {/* Toute la ligne : lire (télécharge d'abord si besoin, ~10 s, puis joue). Le bouton couvre
+          la ligne ; les noms d'artistes sont des liens posés par-dessus (un lien ne peut pas être
+          dans un bouton). */}
       <button
         type="button"
         {...longPress}
@@ -198,13 +203,26 @@ function ResultRow({
           remote(target, { kind: 'play' })
         }}
         aria-label={t(`Lire ${result.title}`, `Play ${result.title}`)}
-        className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl p-2 text-left md:gap-4 md:p-3"
-      >
+        className="absolute inset-0 rounded-2xl"
+      />
+      <div className="pointer-events-none relative flex min-w-0 flex-1 items-center gap-3 p-2 md:gap-4 md:p-3">
         <Cover src={result.thumbnail} className="size-14 md:size-16" />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{result.title}</span>
           <span className="block truncate text-sm text-[var(--color-fg-muted)]">
-            {subtitle || t('Artiste inconnu', 'Unknown artist')}
+            {result.artists.length === 0 && !result.album && t('Artiste inconnu', 'Unknown artist')}
+            {result.artists.map((name, i) => (
+              <span key={name}>
+                {i > 0 && ', '}
+                <Link
+                  to={`/library/artist/${encodeURIComponent(name)}`}
+                  className="pointer-events-auto underline-offset-4 hover:text-[var(--color-fg)] hover:underline"
+                >
+                  {name}
+                </Link>
+              </span>
+            ))}
+            {result.album && `${result.artists.length ? ' · ' : ''}${result.album}`}
           </span>
           <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
             <KindBadge kind={result.kind} />
@@ -235,15 +253,39 @@ function ResultRow({
             <Check className="size-4" />
           </span>
         ) : null}
-      </button>
-      <IconButton
-        label={t(`Actions pour ${result.title}`, `Actions for ${result.title}`)}
-        onClick={() => {
-          onMenu(target)
-        }}
-      >
-        <MoreHorizontal className="size-5" />
-      </IconButton>
+      </div>
+      <div className="relative">
+        <IconButton
+          label={t(`Actions pour ${result.title}`, `Actions for ${result.title}`)}
+          onClick={() => {
+            onMenu(target)
+          }}
+        >
+          <MoreHorizontal className="size-5" />
+        </IconButton>
+      </div>
     </li>
+  )
+}
+
+/** Carte de l'artiste recherché, en tête : sa page (photo, ses titres, ses albums). */
+function ArtistCard({ artist }: { artist: ArtistMatch }) {
+  return (
+    <Link
+      to={`/library/artist/${encodeURIComponent(artist.name)}`}
+      className="glass flex items-center gap-4 rounded-[var(--radius-card)] p-3 transition-colors hover:bg-white/8 md:p-4"
+    >
+      <Cover src={artist.photo_url} rounded="rounded-full" className="size-16 shrink-0 md:size-20" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-xs tracking-wide text-[var(--color-pink-300)] uppercase">
+          {t('Artiste', 'Artist')}
+        </span>
+        <span className="block truncate text-xl font-semibold tracking-tight md:text-2xl">{artist.name}</span>
+        <span className="block text-sm text-[var(--color-fg-muted)]">
+          {t('Ses titres, ses albums', 'Songs and albums')}
+        </span>
+      </span>
+      <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-[var(--color-fg-muted)]" />
+    </Link>
   )
 }

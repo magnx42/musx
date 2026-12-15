@@ -18,7 +18,7 @@ from musix.youtube.ytdlp import DownloadResult, ProgressCallback
 
 if TYPE_CHECKING:
     from musix.jobs.queue import JobQueue
-    from musix.search.artists import AlbumInfo, ArtistInfo
+    from musix.search.artists import AlbumInfo, ArtistInfo, ArtistMatch
 from musix.search.ranking import Candidate, RankedResult
 
 
@@ -41,6 +41,8 @@ class Searcher(Protocol):
     async def radio(self, video_id: str) -> list[Candidate]: ...
 
     async def artist(self, name: str) -> ArtistInfo | None: ...
+
+    async def artist_match(self, query: str) -> ArtistMatch | None: ...
 
     async def album(self, browse_id: str) -> AlbumInfo | None: ...
 

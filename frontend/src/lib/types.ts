@@ -44,6 +44,12 @@ export interface TrackPage {
   total: number
 }
 
+/** Artiste dont le nom est exactement la recherche (carte en tête des résultats). */
+export interface ArtistMatch {
+  name: string
+  photo_url: string | null
+}
+
 export interface SearchResult {
   youtube_id: string
   title: string

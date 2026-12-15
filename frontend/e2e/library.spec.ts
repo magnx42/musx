@@ -206,3 +206,23 @@ test('bibliothèque : playlists écoutées récemment en premier, puis les morce
   expect(order.map((text) => text.split('\n')[0])).toEqual([names[0], names[1], names[2]])
   await expect(page.getByRole('region', { name: 'Morceaux' }).getByLabel('Trier')).toBeVisible()
 })
+
+test('recherche : un nom d’artiste met sa page en tête, et chaque artiste est cliquable', async ({
+  page,
+}) => {
+  await login(page)
+  // Nom d'artiste exact : sa carte d'abord, ses sons dessous.
+  await page.goto('/search?q=artiste%20test')
+  const card = page.getByRole('link', { name: /^Artiste\s*Artiste Test/ })
+  await expect(card).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Lire / }).first()).toBeVisible()
+  await card.click()
+  await expect(page).toHaveURL(/\/library\/artist\/Artiste%20Test$/)
+
+  // Un titre : pas de carte, les sons d'abord ; le nom de l'artiste d'un son mène à sa page.
+  await page.goto('/search?q=montoya')
+  await expect(page.getByRole('button', { name: 'Lire Montoya', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: /^Artiste\s*Artiste Test/ })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Artiste Test', exact: true }).first().click()
+  await expect(page).toHaveURL(/\/library\/artist\/Artiste%20Test$/)
+})

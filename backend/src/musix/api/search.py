@@ -30,6 +30,27 @@ class SearchResultOut(BaseModel):
     job_status: str | None
 
 
+class ArtistMatchOut(BaseModel):
+    name: str
+    photo_url: str | None
+
+
+@router.get("/search/artist")
+async def search_artist(
+    jobs: JobsDep,
+    _user: CurrentUserDep,
+    q: str = Query(min_length=1, max_length=200),
+) -> ArtistMatchOut | None:
+    """L'artiste dont le nom est la requête (« Nekfeu »), pour le mettre en tête des résultats ;
+    rien pour une requête de titre. YouTube Music indisponible : rien non plus (pas d'erreur,
+    les morceaux s'affichent quand même)."""
+    try:
+        match = await jobs.search.artist_match(q)
+    except Exception:
+        return None
+    return ArtistMatchOut(name=match.name, photo_url=match.photo_url) if match else None
+
+
 @router.get("/search")
 async def search(
     jobs: JobsDep,

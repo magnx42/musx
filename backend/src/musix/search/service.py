@@ -10,7 +10,14 @@ from typing import Any, Literal
 import requests
 from ytmusicapi import YTMusic
 
-from musix.search.artists import AlbumInfo, ArtistInfo, parse_album, parse_artist
+from musix.search.artists import (
+    AlbumInfo,
+    ArtistInfo,
+    ArtistMatch,
+    artist_match,
+    parse_album,
+    parse_artist,
+)
 from musix.search.ranking import Candidate, RankedResult, normalize, rank
 from musix.youtube.throttle import MemoryThrottle, Throttle
 from musix.youtube.thumbnails import best_thumbnail, resized, video_thumbnail
@@ -113,6 +120,7 @@ class SearchService:
         self._ytmusic: YTMusic | None = None
         self._cache: dict[str, tuple[float, list[RankedResult]]] = {}
         self._radio_cache: dict[str, tuple[float, list[Candidate]]] = {}
+        self._artist_match_cache: dict[str, tuple[float, ArtistMatch | None]] = {}
 
     def _client(self) -> YTMusic:
         if self._ytmusic is None:
@@ -210,6 +218,33 @@ class SearchService:
             oldest = min(self._radio_cache, key=lambda k: self._radio_cache[k][0])
             self._radio_cache.pop(oldest, None)
         return candidates
+
+    async def artist_match(self, query: str) -> ArtistMatch | None:
+        """Artiste dont le nom est exactement la requête (carte en tête de la recherche), en un
+        appel d'environ 0,4 s fait en parallèle de la recherche des morceaux. Mis en cache."""
+        query = " ".join(query.split())[:120]
+        if not query:
+            return None
+        key = query.casefold()
+        cached = self._artist_match_cache.get(key)
+        if cached is not None and time.monotonic() - cached[0] < CACHE_TTL_S:
+            return cached[1]
+        await asyncio.to_thread(self._client)
+
+        def call() -> list[Any]:
+            client = self._client()
+            try:
+                return list(client.search(query, filter="artists", limit=3))
+            except requests.exceptions.ConnectionError:
+                return list(client.search(query, filter="artists", limit=3))
+
+        hits = [h for h in await asyncio.to_thread(call) if isinstance(h, dict)]
+        match = artist_match(hits, query)
+        self._artist_match_cache[key] = (time.monotonic(), match)
+        if len(self._artist_match_cache) > 300:
+            oldest = min(self._artist_match_cache, key=lambda k: self._artist_match_cache[k][0])
+            self._artist_match_cache.pop(oldest, None)
+        return match
 
     async def artist(self, name: str) -> ArtistInfo | None:
         """Fiche d'artiste (D-043) : photo, titres (jusqu'à 60), albums et singles, en ~1 à 3 s.

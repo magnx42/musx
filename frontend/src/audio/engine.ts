@@ -171,7 +171,8 @@ export class AudioEngine {
       void element
         .play()
         .then(() => {
-          element.pause()
+          // Un vrai morceau a pu prendre l'élément entre-temps : ne surtout pas le couper.
+          if (isSilent(element.src)) element.pause()
         })
         .catch(() => undefined)
     }
@@ -270,6 +271,10 @@ export class AudioEngine {
     ]
     for (const deck of this.decks) this.watch(deck)
     this.applyVolume()
+    // Contexte créé dans un geste : on y fait jouer un silence aux DEUX decks. iOS ne rattache
+    // l'écran verrouillé (titre, lecture/pause, voiture) qu'à un élément déjà lancé par un geste ;
+    // sans ça, un morceau sur deux (celui du deck jamais touché) s'y affichait « en pause ».
+    if (!this.bufferPlayback) this.unlock()
     return context
   }
 
@@ -890,6 +895,9 @@ export class AudioEngine {
   private endTransition() {
     this.finishTransition()
     this.arm()
+    // Le morceau sortant vient d'être libéré : on redonne à iOS l'état réel (en lecture), sinon
+    // l'écran verrouillé peut rester sur le deck qui s'est arrêté.
+    if (this.active?.playing) this.events.onPlayingChange(true)
   }
 
   /** Termine immédiatement la transition en cours (le morceau sortant s'arrête). */

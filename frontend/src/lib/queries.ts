@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 
 import { api, request } from './api'
 import type {
+  ArtistMatch,
   Album,
   AlbumPage,
   Artist,
@@ -24,6 +25,7 @@ import type {
 
 export const keys = {
   search: (q: string) => ['search', q] as const,
+  searchArtist: (q: string) => ['search-artist', q] as const,
   downloads: ['downloads'] as const,
   tracks: (params: TrackQuery) => ['tracks', params] as const,
   tracksAll: ['tracks'] as const,
@@ -60,6 +62,16 @@ export function useSearch(q: string) {
     enabled: q.trim().length > 0,
     staleTime: 5 * 60_000,
     placeholderData: keepPreviousData,
+  })
+}
+
+/** L'artiste recherché (« Nekfeu »), en parallèle des morceaux ; null pour un titre. */
+export function useSearchArtist(q: string) {
+  return useQuery({
+    queryKey: keys.searchArtist(q),
+    queryFn: () => api.get<ArtistMatch | null>(`/api/search/artist${qs({ q })}`),
+    enabled: q.trim().length > 0,
+    staleTime: 5 * 60_000,
   })
 }
 

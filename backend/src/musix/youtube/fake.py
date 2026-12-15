@@ -11,7 +11,7 @@ import shutil
 from pathlib import Path
 
 from musix.i18n import t
-from musix.search.artists import AlbumInfo, ArtistInfo, Release
+from musix.search.artists import AlbumInfo, ArtistInfo, ArtistMatch, Release
 from musix.search.ranking import Candidate, RankedResult, rank
 from musix.youtube.ytdlp import DownloadResult, ProgressCallback, YtDlpError, validate_youtube_id
 
@@ -128,6 +128,12 @@ class FakeSearch:
             for i in range(12)
         ]
         return [video_seed(video_id), *out]
+
+    async def artist_match(self, query: str) -> ArtistMatch | None:
+        """Seul « Artiste Test » (l'artiste des résultats factices) est un artiste connu."""
+        if " ".join(query.split()).casefold() == "artiste test":
+            return ArtistMatch(name="Artiste Test", photo_url=None)
+        return None
 
     async def artist(self, name: str) -> ArtistInfo | None:
         """Fiche factice : 6 titres et 2 sorties ; « inconnu » dans le nom → aucun artiste."""
