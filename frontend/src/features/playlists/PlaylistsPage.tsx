@@ -8,6 +8,8 @@ import { useCreatePlaylist, usePlaylists } from '@/lib/queries'
 import type { PlaylistSummary } from '@/lib/types'
 import { useLongPress } from '@/ui/useLongPress'
 
+import { AutoPlaylistsGrid } from '@/features/mixes/Mixes'
+
 import { PlaylistActions, type PlaylistTarget } from './PlaylistActions'
 import { toast } from '@/stores/toasts'
 import { Dialog, EmptyState, IconButton, Mosaic, PrimaryButton, Skeleton, inputClass } from '@/ui/primitives'
@@ -59,6 +61,7 @@ export function PlaylistsGrid() {
           ))}
         </ul>
       )}
+      <AutoPlaylistsGrid />
       <CreatePlaylistDialog
         open={creating}
         onClose={() => {

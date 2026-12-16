@@ -2,6 +2,7 @@ import { t } from '@/lib/i18n'
 import type { Track } from '@/lib/types'
 
 import { Deck } from './deck'
+import { EQ_BANDS, EQ_PEAKING_Q, FLAT, preampDb, type EqGains } from './equalizer'
 import {
   expectedBPosition,
   gridRate,
@@ -127,6 +128,10 @@ export class AudioEngine {
   private stretch = profileFor(detectEngine(navigator.userAgent, navigator.maxTouchPoints))
   private volume = 1
   private muted = false
+  /** Égaliseur de l'appareil (D-063) : master → bandes → préampli → limiteur. */
+  private eqGains: EqGains = [...FLAT]
+  private eqNodes: BiquadFilterNode[] = []
+  private eqPreamp: GainNode | null = null
   /**
    * Ce que l'utilisateur a demandé (lecture ou pause), indépendamment de ce que fait le système.
    * Sert à reconnaître une pause imposée par iOS (appel, Siri, GPS, sortie Bluetooth changée).
@@ -252,14 +257,27 @@ export class AudioEngine {
     limiter.ratio.value = 20
     limiter.attack.value = 0.003
     limiter.release.value = 0.15
+    const bands = EQ_BANDS.map((band, i) => {
+      const filter = context.createBiquadFilter()
+      filter.type = band.type
+      filter.frequency.value = band.frequency
+      if (band.type === 'peaking') filter.Q.value = EQ_PEAKING_Q
+      filter.gain.value = this.eqGains[i] ?? 0
+      return filter
+    })
+    const preamp = context.createGain()
+    preamp.gain.value = 10 ** (preampDb(this.eqGains) / 20)
+    let chain: AudioNode = master
+    for (const band of bands) chain = chain.connect(band)
+    chain.connect(preamp).connect(limiter)
     if (import.meta.env.VITE_MUTE_AUDIO === '1') {
       // Tests e2e : tout le graphe tourne (positions, transitions), mais rien n'atteint les
       // haut-parleurs. Jamais défini en prod.
       const mute = context.createGain()
       mute.gain.value = 0
-      master.connect(limiter).connect(mute).connect(context.destination)
+      limiter.connect(mute).connect(context.destination)
     } else {
-      master.connect(limiter).connect(context.destination)
+      limiter.connect(context.destination)
     }
     context.addEventListener('statechange', () => {
       if (this.context === context) this.onContextState()
@@ -271,6 +289,8 @@ export class AudioEngine {
     this.context = context
     this.master = master
     this.output = limiter
+    this.eqNodes = bands
+    this.eqPreamp = preamp
     this.decks = [
       new Deck(context, master, 'A', this.bufferPlayback),
       new Deck(context, master, 'B', this.bufferPlayback),
@@ -370,6 +390,24 @@ export class AudioEngine {
     this.volume = Math.max(0, Math.min(1, volume))
     this.muted = muted
     this.applyVolume()
+  }
+
+  /** Égaliseur de l'appareil : appliqué en douceur (pas de clic), même pendant un mix. */
+  setEqualizer(gains: EqGains) {
+    this.eqGains = [...gains]
+    const context = this.context
+    if (!context || !this.eqPreamp) return
+    const now = context.currentTime
+    this.eqNodes.forEach((node, i) => {
+      node.gain.setTargetAtTime(this.eqGains[i] ?? 0, now, 0.05)
+    })
+    this.eqPreamp.gain.setTargetAtTime(10 ** (preampDb(this.eqGains) / 20), now, 0.05)
+  }
+
+  /** Nœuds de l'égaliseur (tests e2e : vérifier que le réglage atteint vraiment le son). */
+  get equalizerState(): { gains: number[]; preamp: number } | null {
+    if (!this.eqPreamp) return null
+    return { gains: this.eqNodes.map((n) => n.gain.value), preamp: this.eqPreamp.gain.value }
   }
 
   private applyVolume() {
@@ -560,6 +598,8 @@ export class AudioEngine {
     this.decks = null
     this.master = null
     this.output = null
+    this.eqNodes = []
+    this.eqPreamp = null
   }
 
   // --- Interne ----------------------------------------------------------------------------
@@ -1001,6 +1041,8 @@ export class AudioEngine {
     this.decks = null
     this.master = null
     this.output = null
+    this.eqNodes = []
+    this.eqPreamp = null
     void old?.close().catch(() => undefined)
     this.events.onPlayingChange(false)
   }

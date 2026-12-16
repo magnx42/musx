@@ -19,7 +19,7 @@ from musix.automix.radio import RadioTrack, pick
 from musix.config import Settings
 from musix.db.base import utcnow
 from musix.db.fts import to_match_query
-from musix.db.models import Artist, Track, TrackAnalysis, User, UserTrack
+from musix.db.models import Artist, PlayEvent, Track, TrackAnalysis, User, UserTrack
 from musix.deps import CurrentUserDep, DbDep, JobsDep, SettingsDep
 from musix.i18n import t
 from musix.library import storage
@@ -49,6 +49,12 @@ class TrackPatch(BaseModel):
     album_artist: str | None = Field(default=None, max_length=512)
     year: int | None = Field(default=None, ge=1000, le=2100)
     track_number: int | None = Field(default=None, ge=1, le=999)
+
+
+class PlayedIn(BaseModel):
+    #: Décalage horaire de l'appareil en minutes (Paris l'hiver : 60) : l'heure locale de
+    #: l'écoute, pour le bilan (« ton heure ») et les playlists du soir.
+    utc_offset_min: int | None = Field(default=None, ge=-840, le=840)
 
 
 class FavoriteIn(BaseModel):
@@ -329,13 +335,28 @@ def set_favorite(track_id: int, body: FavoriteIn, db: DbDep, user: CurrentUserDe
 
 
 @router.post("/tracks/{track_id}/played", status_code=status.HTTP_204_NO_CONTENT)
-async def mark_played(track_id: int, db: DbDep, user: CurrentUserDep, jobs: JobsDep) -> None:
+async def mark_played(
+    track_id: int,
+    db: DbDep,
+    user: CurrentUserDep,
+    jobs: JobsDep,
+    body: PlayedIn | None = None,
+) -> None:
     def record() -> str | None:
         track = _get_track(db, track_id)
         state = _state(db, user, track_id, create=True)
         assert state is not None
+        now = utcnow()
         state.play_count = (state.play_count or 0) + 1
-        state.last_played_at = utcnow()
+        state.last_played_at = now
+        db.add(
+            PlayEvent(
+                user_id=user.id,
+                track_id=track_id,
+                played_at=now,
+                utc_offset_min=body.utc_offset_min if body else None,
+            )
+        )
         db.commit()
         # Artiste écouté : sa fiche (photo, titres, albums) se prépare en fond (D-043).
         known = db.scalar(select(Artist).where(Artist.match_name == track.match_artist))

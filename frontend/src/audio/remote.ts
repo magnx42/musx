@@ -25,6 +25,7 @@ export interface RemoteSong {
 
 export type RemoteAction =
   | { kind: 'play' }
+  | { kind: 'radio' }
   | { kind: 'next' }
   | { kind: 'queue' }
   | { kind: 'download' }
@@ -47,6 +48,8 @@ export interface RemoteDeps {
   /** Au toucher (geste) : contexte audio + déverrouillage iOS de la lecture différée. */
   prime: () => void
   play: (track: Track) => Promise<void>
+  /** Le morceau puis des sons similaires, sans fin. */
+  radio: (track: Track) => Promise<void>
 }
 
 let deps: RemoteDeps | null = null
@@ -69,6 +72,9 @@ async function perform(track: Track, action: RemoteAction) {
   switch (action.kind) {
     case 'play':
       await deps?.play(track)
+      return
+    case 'radio':
+      await deps?.radio(track)
       return
     case 'next':
       if (!hasQueue) await deps?.play(track)
@@ -127,7 +133,7 @@ async function poll() {
  * télécharger). À appeler dans le geste de l'utilisateur (déverrouillage iOS).
  */
 export async function runRemote(song: RemoteSong, action: RemoteAction, trackId: number | null = null) {
-  if (action.kind === 'play' || action.kind === 'next' || action.kind === 'queue') deps?.prime()
+  if (action.kind !== 'download' && action.kind !== 'playlist') deps?.prime()
   if (trackId !== null && action.kind !== 'playlist') {
     await perform(await api.get<Track>(`/api/tracks/${String(trackId)}`), action)
     return

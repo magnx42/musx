@@ -1,4 +1,4 @@
-import { CircleUser, Download, FileUp, FlaskConical, LogOut, Settings, Users } from 'lucide-react'
+import { CircleUser, Disc3, Download, FileUp, FlaskConical, LogOut, Settings, Users } from 'lucide-react'
 import { useEffect, useRef, useState, type ComponentType } from 'react'
 import { Link } from 'react-router'
 
@@ -51,6 +51,7 @@ export function AccountMenu({ placement }: { placement: 'up' | 'down' }) {
   const links: MenuLink[] = [
     { to: `/u/${name}`, label: t('Mon profil', 'My profile'), icon: CircleUser },
     { to: '/friends', label: t('Amis', 'Friends'), icon: Users, badge: pendingFriends },
+    { to: '/retro', label: t('Ma rétro de l’année', 'My year rewind'), icon: Disc3 },
     { to: '/downloads', label: t('Ajouts', 'Downloads'), icon: Download, badge: active },
     { to: '/import', label: t('Importer une liste', 'Import a list'), icon: FileUp },
     { to: '/settings', label: t('Réglages', 'Settings'), icon: Settings },

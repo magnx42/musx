@@ -36,6 +36,7 @@ from musix.api import (
     recommendations,
     search,
     together,
+    wrapped,
 )
 from musix.auth.ratelimit import MemoryRateLimiter, RateLimiter, RedisRateLimiter
 from musix.config import Settings, get_settings
@@ -141,6 +142,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         client_log,
         radio,
         recommendations,
+        wrapped,
     ):
         app.include_router(module.router)
     if settings.env != "prod":

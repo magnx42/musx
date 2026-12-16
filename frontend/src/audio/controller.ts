@@ -10,6 +10,7 @@ import { reportToServer } from '@/lib/clientLog'
 import { t } from '@/lib/i18n'
 import type { Track } from '@/lib/types'
 import { currentTrack, usePlayer, type PersistedPlayer, type PlayerSettings } from '@/stores/player'
+import { useEqualizer } from '@/stores/equalizer'
 import { toast } from '@/stores/toasts'
 
 import { AudioEngine } from './engine'
@@ -293,6 +294,28 @@ export const player = {
   },
 
   /**
+   * « Lancer la radio » d'un morceau : lui, puis des sons similaires sans fin (suggestions
+   * téléchargées d'avance, enchaînées par l'automix). S'il joue déjà, il continue sans
+   * redémarrer : seule la suite de la file est remplacée par la radio.
+   */
+  async startRadioFrom(track: Track) {
+    const state = usePlayer.getState()
+    const context = `radio:${String(track.id)}`
+    if ((remote ? currentTrack(state) : engine.current)?.id === track.id && state.index >= 0) {
+      usePlayer.setState({ queue: state.queue.slice(0, state.index + 1), unshuffled: null, context })
+    } else {
+      await player.playTracks([track], 0, context)
+    }
+    startRadio(context, track, radioDeps)
+    toast.success(
+      t(
+        `Radio de « ${track.title} » : des sons similaires vont suivre`,
+        `“${track.title}” radio: similar tracks will follow`,
+      ),
+    )
+  },
+
+  /**
    * Analyse terminée pour ce morceau (souvent celui qu'on écoute pour la première fois) : on
    * oublie le plan de repli calculé sans analyse et on redemande le vrai plan d'automix ; le
    * morceau est mis à jour dans la file (tempo, tonalité, niveau). Rien ne change à l'écoute en
@@ -541,6 +564,11 @@ export const player = {
     return engine.position
   },
 
+  /** Gains réellement appliqués par l'égaliseur (tests e2e). */
+  get equalizerState(): { gains: number[]; preamp: number } | null {
+    return engine.equalizerState
+  },
+
   get audioContext(): AudioContext | null {
     return engine.audioContext
   },
@@ -716,7 +744,9 @@ function tick() {
     const threshold = Math.min(PLAY_COUNT_THRESHOLD_S, item.track.duration_s / 2)
     if (position - usefulStart(item.track) >= threshold) {
       countedTrackUid = item.uid
-      void request(`/api/tracks/${item.track.id}/played`, { method: 'POST' }).catch(() => undefined)
+      // Décalage horaire de l'appareil : le bilan de l'année situe l'écoute dans la journée.
+      const body = JSON.stringify({ utc_offset_min: -new Date().getTimezoneOffset() })
+      void request(`/api/tracks/${item.track.id}/played`, { method: 'POST', body }).catch(() => undefined)
     }
   }
 }
@@ -762,6 +792,7 @@ setRemoteDeps({
     engine.unlock()
   },
   play: (track) => player.playRadio(track),
+  radio: (track) => player.startRadioFrom(track),
 })
 
 /** À appeler une fois, après connexion. */
@@ -777,6 +808,10 @@ export function initPlayer(): () => void {
   const state = usePlayer.getState()
   engine.setSettings(state.settings)
   engine.setVolume(state.volume, state.muted)
+  engine.setEqualizer(useEqualizer.getState().gains)
+  const unsubscribeEq = useEqualizer.subscribe((next, prev) => {
+    if (next.gains !== prev.gains) engine.setEqualizer(next.gains)
+  })
 
   const unsubscribe = usePlayer.subscribe((next, prev) => {
     if (next.settings !== prev.settings) engine.setSettings(next.settings)
@@ -799,6 +834,7 @@ export function initPlayer(): () => void {
 
   return () => {
     unsubscribe()
+    unsubscribeEq()
     window.clearInterval(interval)
     window.clearInterval(mediaInterval)
     window.removeEventListener('pagehide', onHide)

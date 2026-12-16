@@ -1,6 +1,8 @@
 """Mix générés (D-049) : découvertes de la semaine, mix quotidiens par artiste, classiques,
-à redécouvrir, énergie, chill, set harmonique. Reproductibles (même mix toute la journée ou
-toute la semaine), recalculés au plus une fois par heure et par compte."""
+à redécouvrir, énergie, chill, set harmonique. Playlists automatiques (D-063) : en boucle, ton
+top de l'année, mélancolie, plein soleil, nocturne, au réveil, décennies, ajoutés récemment,
+jamais écoutés, il y a un an. Reproductibles (même mix toute la journée ou toute la semaine),
+recalculés au plus une fois par heure et par compte."""
 
 from __future__ import annotations
 
@@ -24,13 +26,14 @@ from musix.automix.mixes import Tone, harmonic_order, seeded_rng, weighted_sampl
 from musix.automix.recommend import Seed, rank_recommendations
 from musix.config import Settings
 from musix.db.base import utcnow
-from musix.db.models import Artist, Track, User, UserTrack
+from musix.db.models import Artist, PlayEvent, Track, User, UserTrack
 from musix.deps import CurrentUserDep, DbDep, JobsDep, SettingsDep
 from musix.i18n import t
 from musix.jobs.context import JobContext
 from musix.library import storage
 from musix.library.artist_catalog import main_artist, songs_of
 from musix.library.dedupe import match_artist
+from musix.library.wrapped import MORNING_HOURS, NIGHT_HOURS, local_time
 
 router = APIRouter(prefix="/api", tags=["mixes"])
 
@@ -149,6 +152,15 @@ def _library_drafts(db: Session, user: User, now: datetime) -> list[_Draft]:
     def calm(t: Track) -> bool:
         return 75 <= (t.bpm or 0) <= 98
 
+    def minor(t: Track) -> bool:
+        return (t.camelot or "").endswith("A")
+
+    def melancholic(t: Track) -> bool:
+        return minor(t) and 60 <= (t.bpm or 0) <= 100
+
+    def sunny(t: Track) -> bool:
+        return (t.camelot or "").endswith("B") and 100 <= (t.bpm or 0) <= 132
+
     moods: list[tuple[str, str, str, Callable[[Track], bool]]] = [
         (
             "energy",
@@ -161,6 +173,18 @@ def _library_drafts(db: Session, user: User, now: datetime) -> list[_Draft]:
             "Chill",
             t("Tempo posé, tonalités voisines", "Laid-back tempo, close keys"),
             calm,
+        ),
+        (
+            "melancholy",
+            t("Mélancolie", "Melancholy"),
+            t("Tonalités mineures, tempo lent", "Minor keys, slow tempo"),
+            melancholic,
+        ),
+        (
+            "sunny",
+            t("Plein soleil", "Sunshine"),
+            t("Tonalités majeures, tempo entraînant", "Major keys, upbeat tempo"),
+            sunny,
         ),
     ]
     for mix_id, title, subtitle, keep in moods:
@@ -197,6 +221,192 @@ def _library_drafts(db: Session, user: User, now: datetime) -> list[_Draft]:
             )
         )
     return drafts
+
+
+def _ranked(events: list[tuple[PlayEvent, Track]], min_plays: int = 1) -> list[Track]:
+    """Morceaux des écoutes, du plus écouté au moins écouté (ex æquo : le plus récent)."""
+    plays: dict[int, int] = {}
+    last: dict[int, datetime] = {}
+    tracks: dict[int, Track] = {}
+    for event, track in events:
+        plays[track.id] = plays.get(track.id, 0) + event.plays
+        last[track.id] = max(last.get(track.id, event.played_at), event.played_at)
+        tracks[track.id] = track
+    ids = [i for i in plays if plays[i] >= min_plays]
+    ids.sort(key=lambda i: (-plays[i], -last[i].timestamp()))
+    return [tracks[i] for i in ids]
+
+
+def _auto_drafts(db: Session, user: User, now: datetime) -> tuple[list[_Draft], list[_Draft]]:
+    """Playlists automatiques (D-063) : (en tête de l'accueil, après les mix de la bibliothèque)."""
+    week = _week(now)
+    head: list[_Draft] = []
+    tail: list[_Draft] = []
+    events = [
+        (event, track)
+        for event, track in db.execute(
+            select(PlayEvent, Track)
+            .join(Track, Track.id == PlayEvent.track_id)
+            .where(PlayEvent.user_id == user.id, PlayEvent.played_at >= now - timedelta(days=400))
+        ).all()
+    ]
+
+    def local(event: PlayEvent) -> datetime | None:
+        return local_time(event.played_at, event.utc_offset_min, event.estimated)
+
+    def add(into: list[_Draft], draft: _Draft, minimum: int) -> None:
+        if len(draft.items) >= minimum:
+            into.append(draft)
+
+    recent = [(e, tr) for e, tr in events if e.played_at >= now - timedelta(days=30)]
+    add(
+        head,
+        _Draft(
+            "on-repeat",
+            t("En boucle", "On repeat"),
+            t(
+                "Ce que tu passes en boucle ces 30 derniers jours",
+                "What you've had on repeat lately",
+            ),
+            "on_repeat",
+            _items(_ranked(recent, min_plays=2)[:40]),
+        ),
+        5,
+    )
+    year = [(e, tr) for e, tr in events if (local(e) or e.played_at).year == now.year]
+    add(
+        head,
+        _Draft(
+            "year-top",
+            t(f"Ton top {now.year}", f"Your top {now.year}"),
+            t("Tes sons les plus écoutés cette année", "Your most played tracks this year"),
+            "year_top",
+            _items(_ranked(year)[:50]),
+        ),
+        5,
+    )
+
+    season = [(e, tr) for e, tr in events if e.played_at >= now - timedelta(days=90)]
+    for mix_id, title, subtitle, hours in (
+        (
+            "night",
+            t("Nocturne", "After dark"),
+            t("Ce que tu écoutes après 22 h", "What you play after 10 pm"),
+            NIGHT_HOURS,
+        ),
+        (
+            "morning",
+            t("Au réveil", "Wake up"),
+            t("Ce que tu écoutes le matin", "What you play in the morning"),
+            MORNING_HOURS,
+        ),
+    ):
+        moment = [(e, tr) for e, tr in season if (lt := local(e)) and lt.hour in hours]
+        add(tail, _Draft(mix_id, title, subtitle, mix_id, _items(_ranked(moment)[:MIX_SIZE])), 8)
+
+    # Décennies : les deux les plus représentées dans la bibliothèque et tes écoutes.
+    played = {tr.id for _, tr in events}
+    dated = list(
+        db.scalars(
+            select(Track)
+            .where(
+                Track.year.is_not(None),
+                Track.year >= 1950,
+                or_(Track.radio.is_(False), Track.id.in_(played)),
+            )
+            .order_by(Track.id)
+        )
+    )
+    by_decade: dict[int, list[Track]] = {}
+    for track in dated:
+        by_decade.setdefault((track.year or 0) // 10 * 10, []).append(track)
+    weight = {tr.id: 0 for tr in dated}
+    for event, track in events:
+        if track.id in weight:
+            weight[track.id] += event.plays
+    for decade, tracks in sorted(by_decade.items(), key=lambda kv: (-len(kv[1]), -kv[0]))[:2]:
+        picked = weighted_sample(
+            tracks,
+            [1.0 + weight[tr.id] for tr in tracks],
+            MIX_SIZE,
+            seeded_rng(user.id, week, "decade", str(decade)),
+        )
+        add(
+            tail,
+            _Draft(
+                f"decade-{decade}",
+                t(f"Années {decade}", f"The {decade}s"),
+                t(
+                    f"Tes sons sortis entre {decade} et {decade + 9}",
+                    f"Your tracks released between {decade} and {decade + 9}",
+                ),
+                "decade",
+                _items(sorted(picked, key=lambda tr: (tr.year or 0, tr.title))),
+            ),
+            8,
+        )
+
+    fresh = list(
+        db.scalars(
+            select(Track)
+            .where(Track.radio.is_(False), Track.created_at >= now - timedelta(days=30))
+            .order_by(desc(Track.created_at))
+            .limit(50)
+        )
+    )
+    add(
+        tail,
+        _Draft(
+            "fresh",
+            t("Ajoutés récemment", "Recently added"),
+            t("Les derniers sons arrivés dans la bibliothèque", "The latest tracks in the library"),
+            "fresh",
+            _items(fresh),
+        ),
+        5,
+    )
+
+    ever = select(UserTrack.track_id).where(UserTrack.user_id == user.id, UserTrack.play_count > 0)
+    never = list(
+        db.scalars(
+            select(Track).where(Track.radio.is_(False), Track.id.not_in(ever)).order_by(Track.id)
+        )
+    )
+    picked = weighted_sample(
+        never, [1.0] * len(never), MIX_SIZE, seeded_rng(user.id, week, "unplayed")
+    )
+    add(
+        tail,
+        _Draft(
+            "unplayed",
+            t("Jamais écoutés", "Never played"),
+            t("Dans la bibliothèque, jamais lancés", "In the library, never played"),
+            "unplayed",
+            _items(picked),
+        ),
+        5,
+    )
+
+    year_ago = [
+        (e, tr)
+        for e, tr in events
+        if now - timedelta(days=395) <= e.played_at <= now - timedelta(days=335)
+    ]
+    add(
+        tail,
+        _Draft(
+            "throwback",
+            t("Il y a un an", "A year ago"),
+            t(
+                "Ce que tu écoutais à cette période l'an dernier",
+                "What you were playing this time last year",
+            ),
+            "throwback",
+            _items(_ranked(year_ago)[:MIX_SIZE]),
+        ),
+        5,
+    )
+    return head, tail
 
 
 def _top_artists(db: Session, user: User, now: datetime, limit: int = 3) -> list[str]:
@@ -318,7 +528,8 @@ async def build_mixes(jc: JobContext, db: Session, user: User, settings: Setting
     weekly = await _weekly_draft(jc, db, user, now)
     daily = await _daily_drafts(jc, db, user, now)
     library = await run_in_threadpool(_library_drafts, db, user, now)
-    drafts = [*([weekly] if weekly else []), *daily, *library]
+    head, tail = await run_in_threadpool(_auto_drafts, db, user, now)
+    drafts = [*([weekly] if weekly else []), *daily, *head, *library, *tail]
     mixes = await run_in_threadpool(_finish, db, user, settings, drafts)
     _cache[user.id] = (time.monotonic(), day, mixes)
     # Découvertes de la semaine : téléchargées d'avance (comme les recommandations) pour se

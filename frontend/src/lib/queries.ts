@@ -21,6 +21,7 @@ import type {
   TrackPage,
   TrackPatch,
   Visibility,
+  Wrapped,
 } from './types'
 
 export const keys = {
@@ -351,6 +352,15 @@ export function useMixes() {
     queryKey: ['mixes'],
     queryFn: () => api.get<Mix[]>('/api/mixes'),
     staleTime: 10 * 60_000,
+  })
+}
+
+/** Bilan de l'année (D-063). */
+export function useWrapped(year: number) {
+  return useQuery({
+    queryKey: ['wrapped', year],
+    queryFn: () => api.get<Wrapped>(`/api/wrapped${qs({ year })}`),
+    staleTime: 5 * 60_000,
   })
 }
 

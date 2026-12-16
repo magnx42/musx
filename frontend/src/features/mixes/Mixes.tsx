@@ -1,4 +1,24 @@
-import { Disc3, Flame, Leaf, Play, RefreshCcw, Shuffle, Sparkles, Star, Waves } from 'lucide-react'
+import {
+  CircleDashed,
+  CloudRain,
+  Crown,
+  Disc3,
+  Flame,
+  History,
+  Leaf,
+  Moon,
+  PackagePlus,
+  Play,
+  Radio,
+  RefreshCcw,
+  Repeat,
+  Shuffle,
+  Sparkles,
+  Star,
+  Sun,
+  Sunrise,
+  Waves,
+} from 'lucide-react'
 import { useState, type ComponentType } from 'react'
 import { Link, useParams } from 'react-router'
 
@@ -22,6 +42,16 @@ const STYLE: Record<Mix['kind'], { icon: ComponentType<{ className?: string }>; 
   energy: { icon: Flame, tint: 'from-[oklch(0.65_0.22_30)]' },
   chill: { icon: Leaf, tint: 'from-[oklch(0.62_0.13_160)]' },
   harmonic: { icon: Waves, tint: 'from-[oklch(0.6_0.18_250)]' },
+  on_repeat: { icon: Repeat, tint: 'from-[oklch(0.64_0.23_350)]' },
+  year_top: { icon: Crown, tint: 'from-[oklch(0.72_0.16_85)]' },
+  melancholy: { icon: CloudRain, tint: 'from-[oklch(0.5_0.12_260)]' },
+  sunny: { icon: Sun, tint: 'from-[oklch(0.74_0.17_65)]' },
+  night: { icon: Moon, tint: 'from-[oklch(0.42_0.16_285)]' },
+  morning: { icon: Sunrise, tint: 'from-[oklch(0.72_0.13_40)]' },
+  decade: { icon: Radio, tint: 'from-[oklch(0.62_0.16_180)]' },
+  fresh: { icon: PackagePlus, tint: 'from-[oklch(0.66_0.17_145)]' },
+  unplayed: { icon: CircleDashed, tint: 'from-[oklch(0.58_0.15_220)]' },
+  throwback: { icon: History, tint: 'from-[oklch(0.6_0.13_20)]' },
 }
 
 function MixCover({ mix, className }: { mix: Mix; className: string }) {
@@ -57,6 +87,42 @@ export function MixesShelf() {
             className="rise-in w-40 shrink-0 snap-start md:w-48"
             style={{ ['--i' as string]: i }}
           >
+            <Link to={`/mix/${mix.id}`} className="press focus-card group block">
+              <MixCover
+                mix={mix}
+                className="focus-target aspect-square w-full shadow-xl shadow-black/40 transition-transform duration-300 group-hover:-translate-y-1"
+              />
+              <span className="mt-2 line-clamp-2 block text-sm text-[var(--color-fg-muted)]">
+                {mix.subtitle}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** Bibliothèque, onglet Playlists : toutes les playlists automatiques, en grille. */
+export function AutoPlaylistsGrid() {
+  const mixes = useMixes()
+  if (!mixes.data?.length) return null
+  return (
+    <section aria-labelledby="auto-playlists" className="space-y-4 pt-6">
+      <div>
+        <h2 id="auto-playlists" className="text-xl font-semibold tracking-tight">
+          {t('Playlists automatiques', 'Automatic playlists')}
+        </h2>
+        <p className="mt-1 text-sm text-[var(--color-fg-muted)]">
+          {t(
+            'Faites à partir de tes écoutes, mises à jour toutes seules.',
+            'Built from your listening, updated on their own.',
+          )}
+        </p>
+      </div>
+      <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+        {mixes.data.map((mix, i) => (
+          <li key={mix.id} className="rise-in" style={{ ['--i' as string]: Math.min(i, 12) }}>
             <Link to={`/mix/${mix.id}`} className="press focus-card group block">
               <MixCover
                 mix={mix}

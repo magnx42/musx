@@ -4,6 +4,7 @@ import { usePlayer } from '@/stores/player'
 
 import { OfflineSection } from '@/features/offline/Offline'
 
+import { EqualizerSection } from './EqualizerSection'
 import { PasswordSection } from './PasswordSection'
 import { PrivacySection } from './PrivacySection'
 import { ProfileSection } from './ProfileSection'
@@ -174,6 +175,8 @@ export function SettingsPage() {
           </span>
         </label>
       </fieldset>
+
+      <EqualizerSection />
 
       <section className="glass hidden rounded-[var(--radius-card)] p-5 md:block md:p-6">
         <h2 className="mb-3 text-lg font-semibold">{t('Raccourcis clavier', 'Keyboard shortcuts')}</h2>

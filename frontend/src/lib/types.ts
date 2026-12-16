@@ -289,7 +289,73 @@ export interface Mix {
   id: string
   title: string
   subtitle: string
-  kind: 'weekly' | 'daily' | 'classics' | 'rediscover' | 'energy' | 'chill' | 'harmonic'
+  kind:
+    | 'weekly'
+    | 'daily'
+    | 'classics'
+    | 'rediscover'
+    | 'energy'
+    | 'chill'
+    | 'harmonic'
+    // Playlists automatiques (D-063)
+    | 'on_repeat'
+    | 'year_top'
+    | 'melancholy'
+    | 'sunny'
+    | 'night'
+    | 'morning'
+    | 'decade'
+    | 'fresh'
+    | 'unplayed'
+    | 'throwback'
   cover_urls: string[]
   tracks: Suggestion[]
+}
+
+/** Bilan de l'année (D-063). */
+export interface WrappedArtist {
+  name: string
+  plays: number
+  minutes: number
+  photo_url: string | null
+}
+
+export interface WrappedTempoTrack {
+  track_id: number
+  title: string
+  artist: string
+  bpm: number
+}
+
+export interface WrappedDay {
+  date: string
+  minutes: number
+}
+
+export interface Wrapped {
+  year: number
+  years: number[]
+  plays: number
+  minutes: number
+  tracks: number
+  artists: number
+  new_artists: number
+  since: string | null
+  until: string | null
+  top_artists: WrappedArtist[]
+  top_tracks: { track: Track; plays: number }[]
+  hours: number[]
+  weekdays: number[]
+  months: number[]
+  days: WrappedDay[]
+  top_day: WrappedDay | null
+  streak: number
+  bpm: number | null
+  fastest: WrappedTempoTrack | null
+  slowest: WrappedTempoTrack | null
+  keys: { camelot: string; plays: number }[]
+  minor_share: number | null
+  night_share: number | null
+  morning_share: number | null
+  first: { track: Track; played_at: string | null } | null
 }

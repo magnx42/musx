@@ -210,6 +210,48 @@ test('depuis l’accueil, le bouton qui a lancé un morceau le met aussi en paus
   await expect(bar(page).getByRole('button', { name: 'Pause' })).toBeVisible()
 })
 
+test('« Lancer la radio » du menu : le son en cours continue, des sons similaires le suivent', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(90_000)
+  await login(page)
+  const prefix = `radiomenu ${browserName} ${unique()}`
+  const [title] = await seed(page, prefix, 1)
+  await playTrack(page, prefix, title)
+  await expect(bar(page)).toContainText(title)
+  await expect.poll(() => position(page), { timeout: 10_000 }).toBeGreaterThan(1.5)
+  const before = await position(page)
+  await page
+    .getByRole('button', { name: `Actions pour ${title}` })
+    .first()
+    .click()
+  await page.getByRole('button', { name: 'Lancer la radio' }).click()
+  await expect(page.getByText(`Radio de « ${title} »`)).toBeVisible()
+  // Le morceau ne redémarre pas : la position continue d'avancer depuis là où elle était.
+  expect(await position(page)).toBeGreaterThanOrEqual(before - 0.5)
+  // La radio part de ce morceau, et ses suggestions (factices) arrivent dans la file.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const radio = JSON.parse(localStorage.getItem('musix-radio') ?? '{}') as {
+            state?: { context?: string | null }
+          }
+          const player = JSON.parse(localStorage.getItem('musix-player') ?? '{}') as {
+            state?: { queue?: { track: { title: string } }[] }
+          }
+          const suggestions = (player.state?.queue ?? []).filter((i) =>
+            i.track.title.startsWith('Suggestion'),
+          )
+          return [radio.state?.context?.startsWith('radio:') ?? false, suggestions.length >= 2]
+        }),
+      { timeout: 30_000 },
+    )
+    .toEqual([true, true])
+  await expect(bar(page)).toContainText(title)
+})
+
 test('menu rouvert après un sous-écran abandonné : toutes les actions reviennent', async ({
   page,
   browserName,

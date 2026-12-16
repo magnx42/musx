@@ -20,6 +20,7 @@ import {
   SettingsPage,
   TransitionsPage,
   TvPage,
+  WrappedPage,
 } from '@/app/lazyPages'
 import { Shell } from '@/app/Shell'
 import { InvitePage } from '@/features/auth/InvitePage'
@@ -71,6 +72,8 @@ createRoot(root).render(
               <Route path="u/:username" element={<ProfilePage />} />
               <Route path="album/:browseId" element={<RemoteAlbumPage />} />
               <Route path="mix/:id" element={<MixPage />} />
+              <Route path="retro" element={<WrappedPage />} />
+              <Route path="retro/:year" element={<WrappedPage />} />
               <Route path="library" element={<Navigate to="/library/tracks" replace />} />
               <Route path="library/artist/:name" element={<ArtistPage />} />
               <Route path="library/album/:name" element={<AlbumPage />} />

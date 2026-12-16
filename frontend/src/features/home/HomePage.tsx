@@ -20,6 +20,7 @@ import { Coverflow, type CoverflowItem } from './Coverflow'
 import { DiscoverButton } from './DiscoverButton'
 import { MixesShelf } from '@/features/mixes/Mixes'
 import { Recommendations } from './Recommendations'
+import { WrappedBanner } from './WrappedBanner'
 
 function greeting(): string {
   const hour = new Date().getHours()
@@ -149,6 +150,7 @@ export function HomePage() {
         </section>
       )}
 
+      <WrappedBanner />
       <MixesShelf />
       <Recommendations />
 

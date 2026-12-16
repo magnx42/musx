@@ -1,4 +1,15 @@
-import { Heart, ImageUp, ListEnd, ListPlus, ListStart, ListX, Pencil, Plus, Trash2 } from 'lucide-react'
+import {
+  Heart,
+  ImageUp,
+  ListEnd,
+  ListPlus,
+  ListStart,
+  ListX,
+  Pencil,
+  Radio,
+  Plus,
+  Trash2,
+} from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 
 import { formatDuration } from '@/lib/format'
@@ -126,6 +137,15 @@ function Menu({
         </div>
       </div>
       <div className="stagger space-y-1">
+        <ActionButton
+          icon={<Radio className="size-5" />}
+          onClick={() => {
+            void player.startRadioFrom(track)
+            onDone()
+          }}
+        >
+          {t('Lancer la radio', 'Start radio')}
+        </ActionButton>
         <ActionButton
           icon={<ListStart className="size-5" />}
           onClick={() => {

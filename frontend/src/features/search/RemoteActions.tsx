@@ -1,4 +1,4 @@
-import { Download, ListEnd, ListPlus, ListStart, Play, Plus } from 'lucide-react'
+import { Download, ListEnd, ListPlus, ListStart, Play, Plus, Radio } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 
 import { remote, type RemoteAction, type RemoteTarget } from '@/audio/remote'
@@ -54,6 +54,14 @@ export function RemoteActions({
             }}
           >
             {t('Lire', 'Play')}
+          </Item>
+          <Item
+            icon={<Radio className="size-5" />}
+            onClick={() => {
+              act({ kind: 'radio' })
+            }}
+          >
+            {t('Lancer la radio', 'Start radio')}
           </Item>
           <Item
             icon={<ListStart className="size-5" />}

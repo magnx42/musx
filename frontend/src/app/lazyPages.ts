@@ -42,3 +42,6 @@ export const LibraryPage = lazy(() =>
 export const AlbumPage = lazy(() =>
   import('@/features/library/LibraryPage').then((m) => ({ default: m.AlbumPage })),
 )
+export const WrappedPage = lazy(() =>
+  import('@/features/wrapped/WrappedPage').then((m) => ({ default: m.WrappedPage })),
+)

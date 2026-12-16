@@ -242,6 +242,22 @@
   background: var(--color-fg);
 }
 
+/* Égaliseur (réglages) : le point suit le doigt, lueur de l'accent. */
+.eq-thumb {
+  box-shadow:
+    0 0 0 4px color-mix(in oklch, var(--color-accent) 45%, transparent),
+    0 4px 14px oklch(0 0 0 / 0.5);
+  transition: transform 150ms var(--ease-out-soft);
+}
+.eq-band:focus-visible .eq-thumb,
+.eq-thumb[data-active] {
+  transform: translate(-50%, -50%) scale(1.25);
+}
+.eq-band:focus-visible .eq-thumb {
+  outline: 2px solid var(--color-pink-300);
+  outline-offset: 3px;
+}
+
 /* Barres « en lecture ». */
 @keyframes eq {
   0%,

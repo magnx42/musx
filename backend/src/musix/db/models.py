@@ -5,7 +5,17 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from musix.db.base import Base, UTCDateTime, utcnow
@@ -132,6 +142,27 @@ class UserTrack(Base):
     favorited_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     play_count: Mapped[int] = mapped_column(Integer, default=0)
     last_played_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+
+class PlayEvent(Base):
+    """Une écoute datée (D-063) : base du bilan de l'année et des playlists automatiques qui
+    dépendent du moment (« En boucle », « Nocturne », « Il y a un an »).
+
+    `utc_offset_min` : décalage horaire de l'appareil au moment de l'écoute (heure locale =
+    `played_at` + décalage), null s'il est inconnu. `estimated` : reprise des compteurs d'avant
+    l'historique, une ligne pour `plays` écoutes datées de la dernière ; elles comptent dans les
+    totaux, jamais dans les heures ni les jours."""
+
+    __tablename__ = "play_events"
+    __table_args__ = (Index("ix_play_events_user_played", "user_id", "played_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    track_id: Mapped[int] = mapped_column(ForeignKey("tracks.id", ondelete="CASCADE"), index=True)
+    played_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    utc_offset_min: Mapped[int | None] = mapped_column(Integer)
+    plays: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    estimated: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 
 class Playlist(Base):
