@@ -154,6 +154,51 @@ def test_wrapped_is_private_to_each_account(client: TestClient, db: Session, use
     assert client.get("/api/wrapped").json()["plays"] == 0
 
 
+def test_mix_playlist_only_created_on_request(client: TestClient, db: Session, user: User) -> None:
+    tracks = [_track(db, i, radio=True) for i in range(105)]
+    now = utcnow()
+    for i, track in enumerate(tracks):
+        db.add(PlayEvent(user_id=user.id, track_id=track.id, played_at=now, plays=200 - i))
+    db.add(
+        PlayEvent(
+            user_id=user.id,
+            track_id=tracks[104].id,
+            played_at=datetime(2020, 5, 1, tzinfo=UTC),
+            plays=900,
+        )
+    )
+    db.commit()
+    assert login(client) == 200
+    headers = csrf_headers(client)
+
+    # Regarder la rétro ne crée rien.
+    assert client.get(f"/api/wrapped?year={now.year}").json()["playlist_id"] is None
+    assert client.get("/api/playlists").json() == []
+
+    response = client.post("/api/wrapped/playlist", json={"year": now.year}, headers=headers)
+    assert response.status_code == 201, response.text
+    mix = response.json()
+    assert (mix["name"], mix["track_count"], mix["created"]) == (f"Mix {now.year}", 100, True)
+    detail = client.get(f"/api/playlists/{mix['id']}").json()
+    assert [i["track"]["id"] for i in detail["items"]] == [tr.id for tr in tracks[:100]]
+    assert client.get(f"/api/wrapped?year={now.year}").json()["playlist_id"] == mix["id"]
+
+    # Deuxième appui : la même, avec les retouches gardées.
+    item = detail["items"][0]["item_id"]
+    client.delete(f"/api/playlists/{mix['id']}/items/{item}", headers=headers)
+    again = client.post("/api/wrapped/playlist", json={"year": now.year}, headers=headers).json()
+    assert (again["id"], again["track_count"], again["created"]) == (mix["id"], 99, False)
+    assert len(client.get("/api/playlists").json()) == 1
+
+    # Supprimée : le bouton la recrée ; une année sans écoute n'en crée pas.
+    client.delete(f"/api/playlists/{mix['id']}", headers=headers)
+    assert client.get(f"/api/wrapped?year={now.year}").json()["playlist_id"] is None
+    recreated = client.post("/api/wrapped/playlist", json={"year": now.year}, headers=headers)
+    assert recreated.json()["created"] is True
+    empty = client.post("/api/wrapped/playlist", json={"year": 2001}, headers=headers)
+    assert empty.status_code == 409
+
+
 def test_automatic_playlists(client: TestClient, db: Session, user: User) -> None:
     mixes._cache.clear()
     now = utcnow()

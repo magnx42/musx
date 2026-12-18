@@ -32,7 +32,7 @@ musX is a private music server for you and a few friends. You search YouTube Mus
 
   The browser executes the plan sample-accurately with Web Audio. A test bench renders real transitions and measures beat alignment, loudness and true peak.
 - **Loudness without re-encoding.** Files are kept bit-exact as downloaded (AAC, usually 128–256 kb/s). Silence trimming and normalisation to −14 LUFS are applied at playback.
-- **YouTube Music search and import.** Search and download songs, or import a YouTube playlist or a plain text list. Covers, tags, artist pages and albums come with them.
+- **YouTube Music search and import.** Search and download songs, or import a Spotify, Deezer, Apple Music or YouTube playlist (a public link is enough, no API key) or a plain text list. Covers, tags, artist pages and albums come with them.
 - **Radio that never stops.** Similar songs from YouTube Music, downloaded and analysed ahead of time, so even the radio is mixed. When a playlist ends, the music continues in the same style.
 - **Made for the phone.**
   - Installable PWA with lock-screen controls (Media Session).

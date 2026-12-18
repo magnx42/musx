@@ -1,12 +1,29 @@
-import { Disc3, Flame, Gauge, Headphones, Music2, Play, RotateCcw, Share2, Turtle, Zap } from 'lucide-react'
+import {
+  Disc3,
+  Flame,
+  Gauge,
+  Headphones,
+  ListMusic,
+  ListPlus,
+  Music2,
+  Play,
+  RotateCcw,
+  Share2,
+  Turtle,
+  Zap,
+} from 'lucide-react'
 import { useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+
+import { useNavigate } from 'react-router'
 
 import { player } from '@/audio/controller'
 import { locale, t } from '@/lib/i18n'
+import { useCreateWrappedPlaylist, usePlaylistImage } from '@/lib/queries'
 import type { Wrapped } from '@/lib/types'
+import { toast } from '@/stores/toasts'
 import { Logo } from '@/ui/Logo'
 
-import { shareCard } from './shareCard'
+import { renderMixCover, shareCard } from './shareCard'
 import {
   dayLabel,
   equivalences,
@@ -764,6 +781,61 @@ function Clock({ w }: { w: Wrapped }) {
 
 // --- 11. La carte : ton profil, à garder ou à partager -----------------------------------------
 
+/** Crée « Mix <année> » (top 100) dans la bibliothèque, sur demande ; ensuite, l'ouvre. */
+function MixPlaylistButton({ w }: { w: Wrapped }) {
+  const navigate = useNavigate()
+  const create = useCreateWrappedPlaylist()
+  const image = usePlaylistImage()
+  const name = `Mix ${String(w.year)}`
+
+  if (w.playlist_id !== null) {
+    const id = w.playlist_id
+    return (
+      <button
+        type="button"
+        className="wr-button col-span-2"
+        onClick={() => void navigate(`/playlists/${String(id)}`)}
+      >
+        <ListMusic aria-hidden="true" className="size-4" />
+        {t(`Ouvrir la playlist ${name}`, `Open the ${name} playlist`)}
+      </button>
+    )
+  }
+
+  const onCreate = async () => {
+    try {
+      const playlist = await create.mutateAsync(w.year)
+      toast.success(
+        t(
+          `Playlist « ${playlist.name} » ajoutée à ta bibliothèque`,
+          `“${playlist.name}” added to your library`,
+        ),
+      )
+      // Pochette en plus : si elle échoue, la mosaïque des pochettes la remplace.
+      if (playlist.created)
+        await renderMixCover(w.year)
+          .then((file) => image.mutateAsync({ id: playlist.id, file }))
+          .catch(() => undefined)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('Création impossible', 'Couldn’t create it'))
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      className="wr-button col-span-2"
+      disabled={create.isPending}
+      onClick={() => void onCreate()}
+    >
+      <ListPlus aria-hidden="true" className="size-4" />
+      {create.isPending
+        ? t('Création…', 'Creating…')
+        : t(`Créer la playlist ${name}`, `Create the ${name} playlist`)}
+    </button>
+  )
+}
+
 function Card({ w, persona, onReplay, onPlayAll }: SlideProps) {
   const [sharing, setSharing] = useState<'idle' | 'busy' | 'done' | 'error'>('idle')
   const peak = peakHour(w.hours)
@@ -788,7 +860,7 @@ function Card({ w, persona, onReplay, onPlayAll }: SlideProps) {
   }, [sharing])
 
   return (
-    <div className="flex h-full flex-col justify-center gap-5 px-6 pt-14 pb-6">
+    <div className="wr-final flex h-full flex-col justify-center gap-5 px-6 pt-14 pb-6">
       <div className="wr-card wr-card-in">
         <div className="flex items-center justify-between">
           <span className="flex items-center gap-2">
@@ -799,12 +871,12 @@ function Card({ w, persona, onReplay, onPlayAll }: SlideProps) {
             {t(`RÉTRO ${String(w.year)}`, `${String(w.year)} REWIND`)}
           </span>
         </div>
-        <p className="mt-6 text-xs tracking-[0.18em] text-white/70 uppercase">
+        <p className="wr-final-gap mt-6 text-xs tracking-[0.18em] text-white/70 uppercase">
           {t('Ton profil', 'Your profile')}
         </p>
         <h2 className="display wr-card-title mt-1 text-[3.1rem] leading-[0.9]">{persona.title}</h2>
         <p className="mt-2 text-sm text-white/85">{persona.line}</p>
-        <dl className="mt-6 grid grid-cols-2 gap-x-4 gap-y-3">
+        <dl className="wr-final-gap mt-6 grid grid-cols-2 gap-x-4 gap-y-3">
           {rows.map(([label, value], i) => (
             <div key={label} className="wr-up min-w-0" style={delay(500 + i * 90)}>
               <dt className="text-[11px] tracking-[0.12em] text-white/60 uppercase">{label}</dt>
@@ -818,6 +890,7 @@ function Card({ w, persona, onReplay, onPlayAll }: SlideProps) {
           <Play aria-hidden="true" className="size-4 fill-current" />
           {t(`Lire ton top ${String(w.year)}`, `Play your top ${String(w.year)}`)}
         </button>
+        <MixPlaylistButton w={w} />
         <button
           type="button"
           className="wr-button"
@@ -847,7 +920,7 @@ function Card({ w, persona, onReplay, onPlayAll }: SlideProps) {
           {t('Revoir', 'Replay')}
         </button>
       </div>
-      <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-white/50">
+      <p className="wr-final-note flex items-center justify-center gap-1.5 text-center text-[11px] text-white/50">
         <Gauge aria-hidden="true" className="size-3.5" />
         {t(
           'Calculée par ton serveur musX : rien ne sort de chez toi.',

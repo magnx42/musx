@@ -370,4 +370,6 @@ export interface Wrapped {
   night_share: number | null
   morning_share: number | null
   first: { track: Track; played_at: string | null } | null
+  /** Playlist « Mix <année> » déjà créée depuis la rétro. */
+  playlist_id: number | null
 }

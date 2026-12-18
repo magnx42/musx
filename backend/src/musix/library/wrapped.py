@@ -126,6 +126,17 @@ def longest_streak(days: Iterable[date]) -> int:
     return best
 
 
+def rank_tracks(listens: list[Listen]) -> list[TrackStat]:
+    """Du plus écouté au moins écouté (ex æquo : le plus récent d'abord)."""
+    plays: Counter[int] = Counter()
+    last: dict[int, datetime] = {}
+    for x in listens:
+        plays[x.track_id] += x.plays
+        last[x.track_id] = max(last.get(x.track_id, x.played_at), x.played_at)
+    ranked = sorted(plays, key=lambda tid: (-plays[tid], -last[tid].timestamp()))
+    return [TrackStat(tid, plays[tid]) for tid in ranked]
+
+
 def compute(year: int, listens: list[Listen], names: dict[str, str] | None = None) -> Wrapped:
     """`listens` : toutes les écoutes du compte (toutes années : il faut savoir quels artistes
     sont nouveaux). `names` : nom propre d'un artiste par clé normalisée, s'il est connu."""
@@ -163,13 +174,7 @@ def compute(year: int, listens: list[Listen], names: dict[str, str] | None = Non
     artists.sort(key=lambda a: (-a.plays, -a.minutes, a.name))
     out.top_artists = artists[:TOP_SIZE]
 
-    track_plays: Counter[int] = Counter()
-    last_play: dict[int, datetime] = {}
-    for x in mine:
-        track_plays[x.track_id] += x.plays
-        last_play[x.track_id] = max(last_play.get(x.track_id, x.played_at), x.played_at)
-    ranked = sorted(track_plays, key=lambda tid: (-track_plays[tid], -last_play[tid].timestamp()))
-    out.top_tracks = [TrackStat(tid, track_plays[tid]) for tid in ranked[:TOP_SIZE]]
+    out.top_tracks = rank_tracks(mine)[:TOP_SIZE]
 
     timed = [x for x in mine if x.local is not None]
     day_minutes: Counter[date] = Counter()

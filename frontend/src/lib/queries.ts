@@ -296,6 +296,8 @@ export function useDeletePlaylist() {
     onSuccess: (_, id) => {
       client.removeQueries({ queryKey: keys.playlist(id) })
       void client.invalidateQueries({ queryKey: keys.playlists })
+      // « Mix <année> » supprimée : la rétro propose à nouveau de la créer.
+      void client.invalidateQueries({ queryKey: ['wrapped'] })
     },
   })
 }
@@ -362,6 +364,23 @@ export function useWrapped(year: number) {
     queryKey: ['wrapped', year],
     queryFn: () => api.get<Wrapped>(`/api/wrapped${qs({ year })}`),
     staleTime: 5 * 60_000,
+  })
+}
+
+/** « Mix <année> » (D-066) : créée seulement quand on appuie sur le bouton de la rétro. */
+export function useCreateWrappedPlaylist() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (year: number) =>
+      api.post<{ id: number; name: string; track_count: number; created: boolean }>('/api/wrapped/playlist', {
+        year,
+      }),
+    onSuccess: (playlist, year) => {
+      client.setQueryData<Wrapped>(['wrapped', year], (w) => w && { ...w, playlist_id: playlist.id })
+      void client.invalidateQueries({ queryKey: keys.playlists })
+      // Ses morceaux entrent dans la bibliothèque.
+      void client.invalidateQueries({ queryKey: keys.tracksAll })
+    },
   })
 }
 

@@ -50,6 +50,7 @@ function wrapped(patch: Partial<Wrapped> = {}): Wrapped {
     night_share: 0.1,
     morning_share: 0.1,
     first: null,
+    playlist_id: null,
     ...patch,
   }
 }

@@ -2,9 +2,9 @@ import { expect, test, type Page } from '@playwright/test'
 
 // Rétro de l'année et égaliseur (D-063).
 
-async function login(page: Page) {
+async function login(page: Page, username = 'e2e') {
   await page.goto('/login')
-  await page.getByLabel('Identifiant').fill('e2e')
+  await page.getByLabel('Identifiant').fill(username)
   await page.getByLabel('Mot de passe').fill('e2e-password-solide')
   await page.getByRole('button', { name: 'Se connecter' }).click()
   await expect(page).toHaveURL(/\/$/)
@@ -62,6 +62,46 @@ test('rétro : une écoute comptée, puis la story jusqu’à la carte finale', 
   await story.getByRole('button', { name: 'Fermer' }).click()
   await expect(page).toHaveURL(/\/$/)
   await expect(story).toBeHidden()
+})
+
+test('rétro : « Mix <année> » n’existe que si on appuie sur son bouton', async ({ page, browserName }) => {
+  test.setTimeout(90_000)
+  const year = String(new Date().getFullYear())
+  // Compte à part, un par navigateur : une seule playlist de rétro par compte et par année.
+  await login(page, `retro-${browserName}`)
+  const played = page.waitForResponse((r) => r.url().endsWith('/played') && r.request().method() === 'POST', {
+    timeout: 30_000,
+  })
+  await playOne(page, `mix ${browserName} ${unique()}`)
+  await played
+
+  const names = async () =>
+    ((await (await page.request.get('/api/playlists')).json()) as { name: string }[]).map((p) => p.name)
+  const openCard = async () => {
+    await page.goto(`/retro/${year}`)
+    await page.getByRole('button', { name: 'Sans la musique' }).click()
+    const replay = page.getByRole('button', { name: 'Revoir' })
+    for (let i = 0; i < 12 && !(await replay.isVisible()); i++) {
+      await page.keyboard.press('ArrowRight')
+      await page.waitForTimeout(250)
+    }
+    await expect(replay).toBeVisible()
+  }
+  await openCard()
+  expect(await names()).toEqual([]) // toute la rétro regardée : rien n'a été créé
+
+  const cover = page.waitForResponse((r) => r.url().endsWith('/image') && r.request().method() === 'PUT')
+  await page.getByRole('button', { name: `Créer la playlist Mix ${year}` }).click()
+  await expect(page.getByText(`Playlist « Mix ${year} » ajoutée à ta bibliothèque`)).toBeVisible()
+  expect((await cover).status()).toBe(200)
+  expect(await names()).toEqual([`Mix ${year}`])
+
+  // Au retour, le bouton ouvre la playlist au lieu d'en créer une deuxième.
+  await openCard()
+  await page.getByRole('button', { name: `Ouvrir la playlist Mix ${year}` }).click()
+  await expect(page).toHaveURL(/\/playlists\/\d+$/)
+  await expect(page.getByRole('heading', { name: `Mix ${year}` })).toBeVisible()
+  expect(await names()).toEqual([`Mix ${year}`])
 })
 
 test('égaliseur : préréglage, réglage fin, gardé sur l’appareil, appliqué au son, remis à plat', async ({

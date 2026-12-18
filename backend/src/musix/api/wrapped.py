@@ -5,19 +5,25 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from musix.api.schemas import TrackOut
 from musix.db.base import utcnow
-from musix.db.models import Artist, PlayEvent, Track, User, UserTrack
+from musix.db.models import Artist, PlayEvent, Playlist, Track, User, UserTrack
 from musix.deps import CurrentUserDep, DbDep
+from musix.i18n import t
 from musix.library import wrapped
 from musix.library.artist_catalog import main_artist, photo_urls
+from musix.library.playlists import append_tracks
 
 router = APIRouter(prefix="/api", tags=["wrapped"])
+
+#: Morceaux de la playlist « Mix <année> ».
+MIX_SIZE = 100
 
 
 class ArtistOut(BaseModel):
@@ -80,6 +86,20 @@ class WrappedOut(BaseModel):
     night_share: float | None
     morning_share: float | None
     first: FirstTrackOut | None
+    #: Playlist « Mix <année> » déjà créée depuis la rétro, sinon null.
+    playlist_id: int | None
+
+
+class WrappedPlaylistIn(BaseModel):
+    year: int = Field(ge=2000, le=2100)
+
+
+class WrappedPlaylistOut(BaseModel):
+    id: int
+    name: str
+    track_count: int
+    #: Faux : elle existait déjà, rien n'a été modifié.
+    created: bool
 
 
 def load_listens(db: Session, user_id: int) -> list[wrapped.Listen]:
@@ -114,6 +134,12 @@ def _tracks(db: Session, user: User, ids: list[int]) -> dict[int, TrackOut]:
         .where(Track.id.in_(ids))
     ).all()
     return {track.id: TrackOut.build(track, state) for track, state in rows}
+
+
+def _mix(db: Session, user: User, year: int) -> Playlist | None:
+    return db.scalar(
+        select(Playlist).where(Playlist.user_id == user.id, Playlist.wrapped_year == year)
+    )
 
 
 def build(db: Session, user: User, year: int) -> WrappedOut:
@@ -173,6 +199,7 @@ def build(db: Session, user: User, year: int) -> WrappedOut:
         night_share=w.night_share,
         morning_share=w.morning_share,
         first=first,
+        playlist_id=existing.id if (existing := _mix(db, user, year)) else None,
     )
 
 
@@ -183,3 +210,45 @@ def get_wrapped(
     year: Annotated[int | None, Query(ge=2000, le=2100)] = None,
 ) -> WrappedOut:
     return build(db, user, year or utcnow().year)
+
+
+@router.post("/wrapped/playlist", status_code=status.HTTP_201_CREATED)
+def create_wrapped_playlist(
+    body: WrappedPlaylistIn, db: DbDep, user: CurrentUserDep
+) -> WrappedPlaylistOut:
+    """« Mix <année> » (D-066) : créée uniquement par le bouton de la rétro. Déjà créée : renvoyée
+    telle quelle, jamais réécrite (elle a pu être retouchée)."""
+
+    def out(playlist: Playlist, created: bool) -> WrappedPlaylistOut:
+        return WrappedPlaylistOut(
+            id=playlist.id,
+            name=playlist.name,
+            track_count=len(playlist.items),
+            created=created,
+        )
+
+    existing = _mix(db, user, body.year)
+    if existing is not None:
+        return out(existing, created=False)
+    listens = [x for x in load_listens(db, user.id) if x.year == body.year]
+    ids = [s.track_id for s in wrapped.rank_tracks(listens)[:MIX_SIZE]]
+    if not ids:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            t("Aucune écoute cette année-là", "Nothing played that year"),
+        )
+    playlist = Playlist(user_id=user.id, name=f"Mix {body.year}", wrapped_year=body.year)
+    db.add(playlist)
+    try:
+        db.flush()
+    except IntegrityError:
+        # Double appui : l'autre requête vient de la créer.
+        db.rollback()
+        existing = _mix(db, user, body.year)
+        if existing is None:
+            raise
+        return out(existing, created=False)
+    append_tracks(db, playlist, ids, added_by=user.id)
+    db.commit()
+    db.refresh(playlist)
+    return out(playlist, created=True)

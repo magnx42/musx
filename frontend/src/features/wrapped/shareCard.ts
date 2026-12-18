@@ -190,6 +190,51 @@ export async function renderCard(w: Wrapped, persona: Persona): Promise<Blob> {
   })
 }
 
+/** Pochette de la playlist « Mix <année> » (carrée) : l'année en grand sur les sillons. */
+export async function renderMixCover(year: number): Promise<File> {
+  const size = 1080
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('canvas indisponible')
+  await document.fonts.load(`800 120px ${DISPLAY}`).catch(() => undefined)
+  ctx.fillStyle = '#0b0820'
+  ctx.fillRect(0, 0, size, size)
+  const glow = (x: number, y: number, r: number, color: string) => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r)
+    g.addColorStop(0, color)
+    g.addColorStop(1, 'rgba(11,8,32,0)')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, size, size)
+  }
+  glow(900, 140, 900, 'rgba(199,36,177,0.85)')
+  glow(60, 1000, 850, 'rgba(91,42,134,0.95)')
+  ctx.strokeStyle = 'rgba(255,255,255,0.1)'
+  ctx.lineWidth = 3
+  for (let r = 110; r < 1000; r += 26) {
+    ctx.beginPath()
+    ctx.arc(880, 220, r, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+  ctx.fillStyle = '#FF7EE3'
+  ctx.font = `800 150px ${DISPLAY}`
+  ctx.fillText('Mix', 80, 660)
+  ctx.fillStyle = '#ffffff'
+  // L'année remplit la largeur, quelle que soit la police réellement chargée.
+  ctx.font = `800 400px ${DISPLAY}`
+  const scale = (size - 160) / ctx.measureText(String(year)).width
+  ctx.font = `800 ${String(Math.round(400 * Math.min(scale, 1.1)))}px ${DISPLAY}`
+  ctx.fillText(String(year), 72, 980)
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((b) => {
+      if (b) resolve(b)
+      else reject(new Error('image impossible'))
+    }, 'image/png')
+  })
+  return new File([blob], `mix-${String(year)}.png`, { type: 'image/png' })
+}
+
 /** Partage l'image (téléphone) ou la télécharge (ordinateur). */
 export async function shareCard(
   w: Wrapped,

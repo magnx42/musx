@@ -169,6 +169,10 @@ class PlayEvent(Base):
 
 class Playlist(Base):
     __tablename__ = "playlists"
+    # Une seule playlist de rétro par compte et par année (les null ne comptent pas).
+    __table_args__ = (
+        Index("ix_playlists_user_wrapped_year", "user_id", "wrapped_year", unique=True),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -182,6 +186,8 @@ class Playlist(Base):
     cover_path: Mapped[str | None] = mapped_column(String(512))
     # Qui la voit sur le profil du créateur : public | friends | private (D-039).
     visibility: Mapped[str] = mapped_column(String(16), default="private", server_default="private")
+    # « Mix <année> » créée depuis la rétro (D-066) : l'année ; null pour les autres playlists.
+    wrapped_year: Mapped[int | None] = mapped_column(Integer)
 
     items: Mapped[list[PlaylistItem]] = relationship(
         back_populates="playlist",

@@ -1029,6 +1029,31 @@
   }
 }
 
+/* Écran bas (petit iPhone, ou Safari avec ses barres) : la carte finale et ses quatre boutons
+   doivent tenir sans que la carte perde sa dernière ligne. */
+@media (max-height: 720px) {
+  .wr-final {
+    gap: 0.75rem !important;
+    padding-bottom: 0.75rem !important;
+  }
+  .wr-final .wr-card {
+    flex-shrink: 0;
+    padding: 1rem 1.25rem;
+  }
+  .wr-final .wr-card-title {
+    font-size: 2.4rem !important;
+  }
+  .wr-final .wr-final-gap {
+    margin-top: 0.75rem !important;
+  }
+  .wr-final .wr-button {
+    height: 2.75rem;
+  }
+  .wr-final .wr-final-note {
+    display: none;
+  }
+}
+
 /* Réduction des mouvements : la règle globale fige déjà les entrées ; on coupe aussi ce qui
    tourne ou bat en continu (sinon une boucle de 0,01 ms clignoterait). */
 @media (prefers-reduced-motion: reduce) {

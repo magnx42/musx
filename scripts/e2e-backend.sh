@@ -2,7 +2,7 @@
 # Démarre une API jetable pour les tests e2e : base temporaire, migrations, compte de test.
 set -euo pipefail
 cd "$(dirname "$0")/../backend"
-DATA_DIR="$(mktemp -d -t musix-e2e)"
+DATA_DIR="$(mktemp -d -t musix-e2e.XXXXXX)"
 trap 'rm -rf "$DATA_DIR"' EXIT
 # Fixture audio (12 s AAC) : le downloader factice la copie, aucun appel à YouTube.
 ffmpeg -nostdin -loglevel error -y -f lavfi -i "sine=frequency=330:duration=12" \
@@ -15,7 +15,7 @@ export MUSIX_EXTRA_ALLOWED_ORIGINS="[\"http://127.0.0.1:${E2E_WEB_PORT:-3100}\",
 uv run --quiet alembic upgrade head
 uv run --quiet musix create-user e2e --password "e2e-password-solide"
 # Comptes secondaires : invité de playlist, changement de pseudo, écoute à deux (un jeu par navigateur).
-for name in e2e-ami profil-chromium profil-webkit ensemble-chromium ensemble-webkit ami-chromium ami-webkit cast-chromium cast-webkit social-chromium social-webkit ami-social-chromium ami-social-webkit ecoute-chromium ecoute-webkit pote-ecoute-chromium pote-ecoute-webkit; do
+for name in e2e-ami profil-chromium profil-webkit ensemble-chromium ensemble-webkit ami-chromium ami-webkit cast-chromium cast-webkit social-chromium social-webkit ami-social-chromium ami-social-webkit ecoute-chromium ecoute-webkit pote-ecoute-chromium pote-ecoute-webkit retro-chromium retro-webkit; do
   uv run --quiet musix create-user "$name" --password "e2e-password-solide"
 done
 # Invitations (une par navigateur) : le lien est écrit là où les tests le lisent.
