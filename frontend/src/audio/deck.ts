@@ -38,6 +38,8 @@ export class Deck {
    * que ce n'est pas prouvé : un élément créé ou chargé hors geste reste bloqué.
    */
   unlocked = false
+  /** Dernière tentative de déverrouillage (horloge `performance.now()`). */
+  unlockTriedAt = -Infinity
   private readonly context: AudioContext
 
   constructor(context: AudioContext, destination: AudioNode, label: string, buffered = false) {

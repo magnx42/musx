@@ -83,6 +83,8 @@ const FIXED_RATE_MAX_PHASE_ERROR_S = 0.04
 const MAX_CHAINED_STRETCH = 0.12
 /** Contexte audio interrompu (iOS) : délai laissé à `resume()` avant de passer en pause franche. */
 const RESUME_GRACE_MS = 1500
+/** Délai avant de retenter le déverrouillage d'un deck (au-delà, c'est un nouveau geste). */
+const UNLOCK_RETRY_MS = 300
 /** Surveillance de la lecture : contexte audio, lecture bloquée faute de données. */
 const WATCHDOG_MS = 2000
 /** Position immobile alors qu'on joue (réseau coupé, sans erreur) : on recharge après ce délai. */
@@ -180,15 +182,25 @@ export class AudioEngine {
    * contenait déjà un morceau était supposé autorisé : faux s'il avait été chargé hors geste
    * (reprise de l'app, morceau suivant, contexte reconstruit). Il restait alors bloqué pour
    * toujours, et chaque lecture finissait en « NotAllowedError ».
+   *
+   * Le deck en cours, s'il contient un morceau en pause, est laissé à `resume()` : son `play()`
+   * le déverrouille. Enchaîner play(), pause(), play() dessus figeait parfois WebKit après
+   * quelques dixièmes de seconde. `withActive` : un autre morceau est lancé, il ne reprendra pas.
    */
-  private unlockDecks(report: boolean) {
+  private unlockDecks(report: boolean, withActive = false) {
     for (const deck of this.decks ?? []) {
+      if (!withActive && deck === this.active && deck.track && deck.element.paused) continue
       const element = deck.element
       if (!element.paused) {
         deck.unlocked = true // il joue : il a forcément été autorisé
         continue
       }
       if (deck.unlocked) continue
+      // Un même geste passe plusieurs fois ici (contexte, puis lancement) : une seule tentative.
+      // Recharger le silence juste avant le vrai morceau pouvait figer WebKit à 0:00.
+      const now = performance.now()
+      if (now - deck.unlockTriedAt < UNLOCK_RETRY_MS) continue
+      deck.unlockTriedAt = now
       const label = element.dataset.deck ?? '?'
       if (element.src && !isSilent(element.src)) {
         // Morceau déjà chargé (préchargé, ou en pause) : un play() dans le geste suffit à lever
@@ -464,6 +476,7 @@ export class AudioEngine {
     this.finishTransition()
     // Morceau lancé à la main : il part à sa vitesse d'origine, aucun retour au tempo en cours.
     window.clearInterval(this.tempoReturn)
+    this.unlockDecks(false, true)
     const outgoing = this.active
     const incoming = this.inactive
     if (!incoming || !this.context) return
