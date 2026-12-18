@@ -37,6 +37,8 @@ class User(Base):
     profile_visibility: Mapped[str] = mapped_column(
         String(16), default="friends", server_default="friends"
     )
+    # Ses amis voient ce qu'il écoute en ce moment (D-064). Désactivable dans les réglages.
+    share_listening: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
 
     sessions: Mapped[list[AuthSession]] = relationship(
         back_populates="user", cascade="all, delete-orphan"

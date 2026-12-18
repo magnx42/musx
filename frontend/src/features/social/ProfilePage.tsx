@@ -10,6 +10,9 @@ import { Avatar } from '@/ui/Avatar'
 import { Cover, EmptyState, GhostButton, Mosaic, PrimaryButton, Skeleton } from '@/ui/primitives'
 import { t } from '@/lib/i18n'
 
+import { ListeningCard } from './Listening'
+import { sinceLabel } from './since'
+
 /** Profil d'un compte (D-039) : artistes préférés et playlists, selon sa confidentialité. */
 export function ProfilePage() {
   const username = useParams().username ?? ''
@@ -93,6 +96,28 @@ export function ProfilePage() {
           )}
         </div>
       </header>
+
+      {p.listening?.now ? (
+        <ListeningCard activity={p.listening} className="max-w-md" />
+      ) : (
+        p.listening?.last && (
+          <p className="flex items-center gap-3 text-sm text-[var(--color-fg-muted)]">
+            <Cover
+              src={p.listening.last.track.cover_small_url ?? p.listening.last.track.cover_url}
+              className="size-10"
+              rounded="rounded-lg"
+            />
+            <span className="min-w-0">
+              <span className="block">
+                {t('Dernière écoute', 'Last listened')} · {sinceLabel(p.listening.last.played_at)}
+              </span>
+              <span className="block truncate text-[var(--color-fg)]">
+                {p.listening.last.track.title} · {p.listening.last.track.artist}
+              </span>
+            </span>
+          </p>
+        )
+      )}
 
       <section aria-label={t('Artistes préférés', 'Favorite artists')}>
         <h2 className="display mb-4 text-[1.75rem] md:text-4xl">

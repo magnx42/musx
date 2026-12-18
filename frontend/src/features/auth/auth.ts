@@ -88,6 +88,18 @@ export function useProfileVisibility() {
   })
 }
 
+/** Partage de l'écoute en cours avec les amis (D-064). */
+export function useShareListening() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (share_listening: boolean) =>
+      request<User>('/api/auth/me', { method: 'PATCH', body: JSON.stringify({ share_listening }) }),
+    onSuccess: (user) => {
+      client.setQueryData(ME_KEY, user)
+    },
+  })
+}
+
 export function useAvatar() {
   const client = useQueryClient()
   return useMutation({

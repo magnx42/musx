@@ -12,6 +12,7 @@ from sqlalchemy import desc, func, or_, select
 from sqlalchemy.orm import Session
 
 from musix.api.auth import UserOut
+from musix.api.listening import ActivityOut, ListeningStoreDep, activity
 from musix.db.base import utcnow
 from musix.db.models import Friendship, Playlist, PlaylistMember, Track, User, UserTrack
 from musix.deps import CurrentUserDep, DbDep, JobsDep, SettingsDep
@@ -69,6 +70,8 @@ class ProfileOut(BaseModel):
     top_artists: list[ArtistStat]
     playlists: list[ProfilePlaylist]
     friend_count: int
+    #: Ce qu'il écoute en ce moment ou en dernier (amis seulement, s'il le partage, D-064).
+    listening: ActivityOut | None = None
 
 
 def _user(db: Session, user_id: int) -> User:
@@ -230,7 +233,7 @@ def top_artists(db: Session, user_id: int, limit: int = 8) -> list[ArtistStat]:
 
 
 @router.get("/users/{username}/profile")
-def profile(username: str, db: DbDep, user: CurrentUserDep) -> ProfileOut:
+def profile(username: str, db: DbDep, user: CurrentUserDep, store: ListeningStoreDep) -> ProfileOut:
     other = db.scalar(select(User).where(User.username == username.lower(), User.is_active))
     if other is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, t("Profil introuvable", "Profile not found"))
@@ -282,6 +285,7 @@ def profile(username: str, db: DbDep, user: CurrentUserDep) -> ProfileOut:
         top_artists=top_artists(db, other.id) if visible else [],
         playlists=playlists,
         friend_count=int(friend_count or 0),
+        listening=activity(db, store, user.id, other) if relation in ("friend", "self") else None,
     )
 
 

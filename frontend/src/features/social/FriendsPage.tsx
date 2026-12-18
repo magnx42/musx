@@ -1,13 +1,23 @@
 import { Check, UserPlus, X } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
-import { useAcceptFriend, useFriends, usePeople, useRemoveFriend, useSendFriendRequest } from '@/lib/queries'
+import { useMe } from '@/features/auth/auth'
+import {
+  useAcceptFriend,
+  useFriends,
+  useFriendsListening,
+  usePeople,
+  useRemoveFriend,
+  useSendFriendRequest,
+} from '@/lib/queries'
 import type { Person } from '@/lib/types'
 import { toast } from '@/stores/toasts'
 import { Avatar } from '@/ui/Avatar'
 import { GhostButton, PrimaryButton, inputClass } from '@/ui/primitives'
 import { t } from '@/lib/i18n'
+
+import { ActivityNote, ListeningCard } from './Listening'
 
 /** Amis (D-039) : demandes reçues, amis, demandes envoyées, et les autres comptes du serveur. */
 export function FriendsPage() {
@@ -16,6 +26,11 @@ export function FriendsPage() {
   const send = useSendFriendRequest()
   const accept = useAcceptFriend()
   const remove = useRemoveFriend()
+  const me = useMe()
+  const listening = useFriendsListening()
+  const activities = new Map((listening.data ?? []).map((a) => [a.user.id, a]))
+  const live = (listening.data ?? []).filter((a) => a.now)
+  const sharing = me.data?.share_listening !== false
   const [username, setUsername] = useState('')
   const fail = (e: Error) => {
     toast.error(e.message)
@@ -35,7 +50,33 @@ export function FriendsPage() {
           {t('Social', 'Social')}
         </p>
         <h1 className="display mt-1 text-[2.75rem] md:text-6xl">{t('Amis', 'Friends')}</h1>
+        <p className="mt-2 text-sm text-[var(--color-fg-muted)]">
+          {sharing
+            ? t('Tes amis voient ce que tu écoutes.', 'Your friends see what you listen to.')
+            : t('Tu ne partages pas ce que tu écoutes.', 'You don’t share what you listen to.')}{' '}
+          <Link
+            to="/settings#privacy-title"
+            className="text-[var(--color-pink-300)] underline-offset-4 hover:underline"
+          >
+            {sharing ? t('Désactiver', 'Turn off') : t('Activer', 'Turn on')}
+          </Link>
+        </p>
       </header>
+
+      {live.length > 0 && (
+        <section aria-labelledby="live-title">
+          <h2 id="live-title" className="mb-2 text-sm font-medium text-[var(--color-fg-muted)]">
+            {t('En ce moment', 'Right now')}
+          </h2>
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {live.map((activity) => (
+              <li key={activity.user.id}>
+                <ListeningCard activity={activity} className="h-full" />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <form
         className="flex gap-2"
@@ -99,7 +140,11 @@ export function FriendsPage() {
           </li>
         )}
         {data?.friends.map((person) => (
-          <PersonRow key={person.id} person={person}>
+          <PersonRow
+            key={person.id}
+            person={person}
+            note={<ActivityNote activity={activities.get(person.id)} />}
+          >
             <GhostButton
               onClick={() => {
                 remove.mutate(person.id, {
@@ -175,7 +220,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   )
 }
 
-function PersonRow({ person, note, children }: { person: Person; note?: string; children: React.ReactNode }) {
+function PersonRow({ person, note, children }: { person: Person; note?: ReactNode; children: ReactNode }) {
   return (
     <li className="flex min-h-16 items-center gap-3 rounded-2xl px-2">
       <Link
@@ -185,7 +230,11 @@ function PersonRow({ person, note, children }: { person: Person; note?: string; 
         <Avatar person={person} className="size-11" />
         <span className="min-w-0">
           <span className="block truncate font-medium">{person.username}</span>
-          {note && <span className="block text-xs text-[var(--color-fg-muted)]">{note}</span>}
+          {typeof note === 'string' ? (
+            <span className="block text-xs text-[var(--color-fg-muted)]">{note}</span>
+          ) : (
+            note
+          )}
         </span>
       </Link>
       <span className="flex shrink-0 gap-1">{children}</span>

@@ -7,6 +7,7 @@ import type {
   AlbumPage,
   Artist,
   ArtistPage,
+  FriendActivity,
   Friends,
   Job,
   Mix,
@@ -377,6 +378,17 @@ export function useArtistPage(name: string) {
     queryKey: ['artist-page', name],
     queryFn: () => api.get<ArtistPage>(`/api/artists/${encodeURIComponent(name)}/page`),
     staleTime: 5 * 60_000,
+  })
+}
+
+/** Ce que les amis écoutent (D-064) : poussé par le flux temps réel, relu toutes les 30 s
+ *  en secours (et pour faire disparaître une écoute arrêtée sans prévenir). */
+export function useFriendsListening() {
+  return useQuery({
+    queryKey: ['listening'],
+    queryFn: () => api.get<FriendActivity[]>('/api/friends/listening'),
+    staleTime: 15_000,
+    refetchInterval: 30_000,
   })
 }
 

@@ -12,6 +12,7 @@ import { OfflineBanner } from '@/features/offline/Offline'
 import { TogetherInviteBanner } from '@/features/together/Together'
 import { useTogetherRuntime } from '@/features/together/useTogetherRuntime'
 import { useOfflineSync } from '@/features/offline/useOfflineSync'
+import { useListeningPresence } from '@/audio/presence'
 import { useServerEvents } from '@/lib/events'
 import { usePlayer } from '@/stores/player'
 import { AmbientBackground } from '@/ui/AmbientBackground'
@@ -51,6 +52,7 @@ export function Shell() {
   usePlayerRuntime(Boolean(me.data))
   useTogetherRuntime()
   useOfflineSync(Boolean(me.data))
+  useListeningPresence(Boolean(me.data) && me.data?.share_listening !== false)
   const activeDownloads = useActiveDownloads()
 
   if (me.isPending) return <div className="ambient min-h-dvh" aria-busy="true" />

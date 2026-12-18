@@ -45,6 +45,7 @@ def test_login_success_sets_secure_cookies(client: TestClient, user: User) -> No
         "avatar_url": None,
         "avatar_small_url": None,
         "profile_visibility": "friends",
+        "share_listening": True,
         "email": None,
     }
 

@@ -19,6 +19,7 @@ import { useLongPress } from '@/ui/useLongPress'
 import { Coverflow, type CoverflowItem } from './Coverflow'
 import { DiscoverButton } from './DiscoverButton'
 import { MixesShelf } from '@/features/mixes/Mixes'
+import { FriendsListeningShelf } from '@/features/social/Listening'
 import { Recommendations } from './Recommendations'
 import { WrappedBanner } from './WrappedBanner'
 
@@ -151,6 +152,7 @@ export function HomePage() {
       )}
 
       <WrappedBanner />
+      <FriendsListeningShelf />
       <MixesShelf />
       <Recommendations />
 

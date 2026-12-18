@@ -1,7 +1,7 @@
 import { Bell, BellOff } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
-import { useMe, useProfileVisibility } from '@/features/auth/auth'
+import { useMe, useProfileVisibility, useShareListening } from '@/features/auth/auth'
 import { disablePush, enablePush, pushState, type PushState } from '@/lib/push'
 import type { Visibility } from '@/lib/types'
 import { VISIBILITY_HINT, VISIBILITY_LABEL } from '@/lib/visibility'
@@ -36,6 +36,11 @@ function pushText(state: PushState): string {
 export function PrivacySection() {
   const me = useMe()
   const visibility = useProfileVisibility()
+  const shareListening = useShareListening()
+  // Optimiste : la case bascule tout de suite (dans le même rendu que le clic), la réponse
+  // du serveur confirme ; en cas d'échec elle revient à l'état enregistré.
+  const [optimistic, setOptimistic] = useState<boolean | null>(null)
+  const sharing = optimistic ?? me.data?.share_listening !== false
   const current = me.data?.profile_visibility ?? 'friends'
   const [push, setPush] = useState<PushState | null>(null)
 
@@ -99,6 +104,44 @@ export function PrivacySection() {
           ))}
         </div>
       </fieldset>
+
+      <label className="flex items-start gap-3 border-t border-white/8 pt-5 text-sm">
+        <input
+          type="checkbox"
+          checked={sharing}
+          disabled={!me.data}
+          onChange={(e) => {
+            setOptimistic(e.target.checked)
+            shareListening.mutate(e.target.checked, {
+              onSettled: () => {
+                setOptimistic(null)
+              },
+              onSuccess: (user) => {
+                toast.info(
+                  user.share_listening
+                    ? t('Tes amis voient ce que tu écoutes', 'Your friends see what you listen to')
+                    : t('Ton écoute n’est plus partagée', 'Your listening is no longer shared'),
+                )
+              },
+              onError: (error) => {
+                toast.error(error.message)
+              },
+            })
+          }}
+          className="mt-0.5 size-5 shrink-0 accent-[var(--color-accent)]"
+        />
+        <span>
+          <span className="font-medium">
+            {t('Montrer à mes amis ce que j’écoute', 'Show my friends what I’m listening to')}
+          </span>
+          <span className="block text-[var(--color-fg-muted)]">
+            {t(
+              'Le morceau en cours (et le dernier écouté) apparaît dans leur liste d’amis, sur ton profil et sur leur accueil. Seuls tes amis le voient. Décoché : plus rien n’est partagé, tout de suite.',
+              'The current track (and the last one you played) shows up in their friends list, on your profile and on their home page. Only your friends see it. Unchecked: nothing is shared any more, right away.',
+            )}
+          </span>
+        </span>
+      </label>
 
       <div className="flex flex-col gap-3 border-t border-white/8 pt-5 sm:flex-row sm:items-center">
         <p className="flex-1 text-sm text-[var(--color-fg-muted)]">

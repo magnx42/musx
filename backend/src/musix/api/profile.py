@@ -14,8 +14,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from musix.api.auth import UserOut
+from musix.api.listening import ListeningStoreDep, announce
 from musix.db.models import User
-from musix.deps import CurrentUserDep, DbDep, SettingsDep
+from musix.deps import CurrentUserDep, DbDep, JobsDep, SettingsDep
 from musix.i18n import t
 from musix.library import storage
 from musix.library.images import store_upload
@@ -30,6 +31,8 @@ USERNAME = re.compile(r"^[a-z0-9][a-z0-9_.-]{2,31}$")
 class ProfilePatch(BaseModel):
     username: str | None = Field(default=None, min_length=1, max_length=64)
     profile_visibility: Literal["public", "friends", "private"] | None = None
+    #: Tes amis voient ce que tu écoutes en ce moment (D-064).
+    share_listening: bool | None = None
 
 
 def normalize_username(raw: str) -> str:
@@ -46,10 +49,19 @@ def normalize_username(raw: str) -> str:
 
 
 @router.patch("/auth/me")
-def update_profile(body: ProfilePatch, db: DbDep, user: CurrentUserDep) -> UserOut:
+async def update_profile(
+    body: ProfilePatch, db: DbDep, user: CurrentUserDep, jobs: JobsDep, store: ListeningStoreDep
+) -> UserOut:
     if body.profile_visibility is not None:
         user.profile_visibility = body.profile_visibility
         db.commit()
+    if body.share_listening is not None and body.share_listening != user.share_listening:
+        user.share_listening = body.share_listening
+        db.commit()
+        log.info("partage de l'écoute", extra={"user": user.username, "on": body.share_listening})
+        # Coupé : l'écoute en cours disparaît tout de suite chez les amis.
+        if not body.share_listening and store.clear(user.id):
+            await announce(db, jobs.events, user.id)
     if body.username is None:
         return UserOut.build(user, private=True)
     username = normalize_username(body.username)

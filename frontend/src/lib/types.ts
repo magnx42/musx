@@ -160,6 +160,15 @@ export interface Person {
   profile_visibility?: Visibility | null
   /** Seulement pour son propre compte (réglages). */
   email?: string | null
+  /** Seulement pour son propre compte : ses amis voient ce qu'il écoute (D-064). */
+  share_listening?: boolean | null
+}
+
+/** Ce qu'un ami écoute en ce moment, ou en dernier (7 derniers jours), D-064. */
+export interface FriendActivity {
+  user: Person
+  now: { track: Track; playing: boolean; position: number } | null
+  last: { track: Track; played_at: string } | null
 }
 
 export type Visibility = 'public' | 'friends' | 'private'
@@ -190,6 +199,7 @@ export interface Profile {
     image_url: string | null
   }[]
   friend_count: number
+  listening?: FriendActivity | null
 }
 
 export interface PlaylistItem {
@@ -232,6 +242,8 @@ export type ServerEvent =
     }
   | { type: 'cast-state'; device_id: string; name: string }
   | { type: 'friend-accepted'; by: Person }
+  /** Un ami a changé de morceau, mis en pause, arrêté ou coupé le partage (D-064). */
+  | { type: 'listening'; user_id: number }
   | { type: 'track'; track: Track }
   /** Analyse terminée (BPM, tonalité, grille) : pas de toast ; rafraîchit le plan d'automix. */
   | { type: 'analysis'; track: Track }

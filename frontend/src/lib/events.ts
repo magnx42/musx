@@ -29,6 +29,7 @@ export function useServerEvents(enabled: boolean) {
       resyncTogether()
       void client.invalidateQueries({ queryKey: keys.downloads })
       void client.invalidateQueries({ queryKey: ['search'] })
+      void client.invalidateQueries({ queryKey: ['listening'] })
     }
 
     source.onmessage = (message: MessageEvent<string>) => {
@@ -92,6 +93,11 @@ export function useServerEvents(enabled: boolean) {
             ),
           )
           void client.invalidateQueries({ queryKey: ['friends'] })
+          void client.invalidateQueries({ queryKey: ['profile'] })
+          break
+        }
+        case 'listening': {
+          void client.invalidateQueries({ queryKey: ['listening'] })
           void client.invalidateQueries({ queryKey: ['profile'] })
           break
         }

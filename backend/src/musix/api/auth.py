@@ -40,6 +40,7 @@ class UserOut(BaseModel):
     avatar_url: str | None = None
     avatar_small_url: str | None = None
     profile_visibility: str | None = None
+    share_listening: bool | None = None
     #: Réservé au compte lui-même (réglages).
     email: str | None = None
 
@@ -53,6 +54,7 @@ class UserOut(BaseModel):
             avatar_url=large,
             avatar_small_url=small,
             profile_visibility=user.profile_visibility if private else None,
+            share_listening=user.share_listening if private else None,
             email=user.email if private else None,
         )
 
