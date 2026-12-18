@@ -106,7 +106,12 @@ export function ImportPage() {
             { url: url.trim(), create_playlist: createPlaylist },
             {
               onSuccess: () => {
-                toast.info(t('Lecture de la playlist en cours…', 'Reading the playlist…'))
+                toast.info(
+                  t(
+                    'Lecture de la playlist : chaque titre est cherché puis téléchargé',
+                    'Reading the playlist: each track is looked up, then downloaded',
+                  ),
+                )
                 setUrl('')
                 void navigate('/downloads')
               },
@@ -117,9 +122,17 @@ export function ImportPage() {
           )
         }}
       >
-        <h2 className="text-lg font-semibold">
-          {t('Playlist YouTube ou YouTube Music', 'YouTube or YouTube Music playlist')}
-        </h2>
+        <div>
+          <h2 className="text-lg font-semibold">
+            {t('Playlist ou album d’une autre app', 'Playlist or album from another app')}
+          </h2>
+          <p className="mt-1 text-sm text-[var(--color-fg-muted)]">
+            {t(
+              'Spotify, Deezer, Apple Music, YouTube Music ou YouTube. Partager → Copier le lien, puis colle-le ici. La playlist doit être publique ; chez Spotify et Apple Music, les 100 premiers titres environ.',
+              'Spotify, Deezer, Apple Music, YouTube Music or YouTube. Share → Copy link, then paste it here. The playlist must be public; for Spotify and Apple Music, roughly the first 100 tracks.',
+            )}
+          </p>
+        </div>
         <label className="block">
           <span className="mb-1.5 block text-sm text-[var(--color-fg-muted)]">
             {t('Lien de la playlist', 'Playlist link')}
@@ -132,7 +145,7 @@ export function ImportPage() {
             onChange={(e) => {
               setUrl(e.target.value)
             }}
-            placeholder="https://music.youtube.com/playlist?list=…"
+            placeholder="https://open.spotify.com/playlist/…"
             className={inputClass}
           />
         </label>

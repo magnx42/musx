@@ -78,6 +78,17 @@ const engine = new AudioEngine({
       t(`Connexion perdue : « ${track.title} » en pause`, `Connection lost: “${track.title}” paused`),
     )
   },
+  onBlocked: (track) => {
+    // iPhone : lecture refusée hors geste. Le morceau est prêt, en pause : un toucher suffit.
+    errorStreak = 0
+    usePlayer.getState().setPosition(engine.position)
+    toast.info(
+      t(
+        `« ${track.title} » est prêt : touche lecture pour l’écouter`,
+        `“${track.title}” is ready: tap play to listen`,
+      ),
+    )
+  },
   onDiagnostic: (message, context) => {
     reportToServer('info', `audio : ${message}`, context)
   },

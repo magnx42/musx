@@ -593,3 +593,37 @@ test('contexte audio bloqué après une interruption : « lecture » le reconstr
   await expect.poll(() => position(page), { timeout: 10_000 }).toBeGreaterThan(paused + 0.5)
   expect(paused).toBeGreaterThan(0.5)
 })
+
+/** Le prochain play() d'un vrai morceau est refusé comme le fait iOS hors geste. */
+const REFUSE_NEXT_PLAY = `
+  const realPlay = HTMLMediaElement.prototype.play
+  HTMLMediaElement.prototype.play = function (...args) {
+    // Drapeau en sessionStorage : il survit aux changements de page du test.
+    if (sessionStorage.getItem('e2e-refuse-play') === '1' && this.src && !this.src.startsWith('blob:')) {
+      sessionStorage.removeItem('e2e-refuse-play')
+      return Promise.reject(new DOMException('The request is not allowed by the user agent', 'NotAllowedError'))
+    }
+    return realPlay.apply(this, args)
+  }
+`
+
+test('lecture refusée par iOS : le morceau reste prêt en pause, un toucher le lance', async ({
+  page,
+  browserName,
+}) => {
+  await page.addInitScript(REFUSE_NEXT_PLAY)
+  await login(page)
+  const prefix = `refus ${browserName} ${unique()}`
+  const [title = ''] = await seed(page, prefix, 2)
+  await page.evaluate(`sessionStorage.setItem('e2e-refuse-play', '1')`)
+  await playTrack(page, prefix, title)
+  // Avant : message anglais du navigateur, puis saut au morceau suivant (refusé lui aussi).
+  await expect(page.getByText(`« ${title} » est prêt : touche lecture pour l’écouter`)).toBeVisible()
+  await expect(page.getByText('not allowed')).toHaveCount(0)
+  const current = bar(page).getByRole('button', { name: `Ouvrir le lecteur : ${title}` })
+  await expect(current).toBeVisible()
+  await bar(page).getByRole('button', { name: 'Lecture', exact: true }).click()
+  await expect(bar(page).getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  await expect(current).toBeVisible()
+  await expect.poll(() => position(page), { timeout: 10_000 }).toBeGreaterThan(1)
+})

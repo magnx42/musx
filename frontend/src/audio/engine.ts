@@ -1,7 +1,7 @@
 import { t } from '@/lib/i18n'
 import type { Track } from '@/lib/types'
 
-import { Deck } from './deck'
+import { Deck, isNotAllowed } from './deck'
 import { EQ_BANDS, EQ_PEAKING_Q, FLAT, preampDb, type EqGains } from './equalizer'
 import {
   expectedBPosition,
@@ -38,6 +38,11 @@ export interface EngineEvents {
   onNetworkLost?: (track: Track) => void
   /** Ce que le système fait à la lecture (iOS : interruption, pause imposée), pour le journal. */
   onDiagnostic?: (message: string, context: Record<string, unknown>) => void
+  /**
+   * Lecture refusée par le navigateur faute de geste (iOS : `NotAllowedError`). Le morceau reste
+   * chargé, en pause : un toucher sur lecture le relance. Ce n'est pas un fichier cassé.
+   */
+  onBlocked?: (track: Track) => void
 }
 
 /** Instantané pour le mode debug mix. */
@@ -161,30 +166,59 @@ export class AudioEngine {
     }
   }
 
-  /** À appeler dans un geste utilisateur (iOS n'autorise l'audio qu'ainsi). */
   /**
-   * iOS : un son lancé plus tard que le geste (le temps de télécharger un morceau, ~10 s) n'est
-   * autorisé que sur un élément déjà joué après un geste. Au toucher, on fait jouer un court
-   * silence aux decks encore vierges : la lecture différée passera.
+   * À appeler dans un geste utilisateur (iOS n'autorise l'audio qu'ainsi). Un son lancé plus tard
+   * que le geste (le temps de charger ou de télécharger un morceau, un enchaînement) n'est accepté
+   * que sur un élément déjà lancé dans un geste.
    */
-  unlock(report = false) {
+  unlock() {
     this.ensureContext()
+  }
+
+  /**
+   * Déverrouille, dans le geste en cours, chaque deck pas encore autorisé. Avant, un deck qui
+   * contenait déjà un morceau était supposé autorisé : faux s'il avait été chargé hors geste
+   * (reprise de l'app, morceau suivant, contexte reconstruit). Il restait alors bloqué pour
+   * toujours, et chaque lecture finissait en « NotAllowedError ».
+   */
+  private unlockDecks(report: boolean) {
     for (const deck of this.decks ?? []) {
       const element = deck.element
-      if (element.src && !isSilent(element.src)) continue // déjà utilisé : autorisé
-      element.src = silentWav()
+      if (!element.paused) {
+        deck.unlocked = true // il joue : il a forcément été autorisé
+        continue
+      }
+      if (deck.unlocked) continue
       const label = element.dataset.deck ?? '?'
+      if (element.src && !isSilent(element.src)) {
+        // Morceau déjà chargé (préchargé, ou en pause) : un play() dans le geste suffit à lever
+        // le verrou d'iOS ; pause() aussitôt, avant qu'un seul échantillon ne sorte.
+        void element
+          .play()
+          .then(() => {
+            deck.unlocked = true
+          })
+          .catch((error: unknown) => {
+            if (isNotAllowed(error)) {
+              if (report) this.diagnostic('déverrouillage refusé', { deck: label })
+            } else deck.unlocked = true // AbortError : la pause l'a coupé, le verrou est levé
+          })
+        element.pause()
+        continue
+      }
+      element.src = silentWav()
       void element
         .play()
         .then(() => {
+          deck.unlocked = true
           // Un vrai morceau a pu prendre l'élément entre-temps : ne surtout pas le couper.
           if (isSilent(element.src)) element.pause()
           if (report) this.diagnostic('lecteur déverrouillé', { deck: label })
         })
         .catch((error: unknown) => {
-          // AbortError : un vrai morceau l'a pris aussitôt (normal) ; sinon, iOS a refusé.
-          if (report && !(error instanceof DOMException && error.name === 'AbortError'))
-            this.diagnostic('déverrouillage refusé', { deck: label, error: String(error) })
+          // AbortError : un vrai morceau l'a pris aussitôt (normal, verrou levé) ; sinon, refus.
+          if (!isNotAllowed(error)) deck.unlocked = true
+          else if (report) this.diagnostic('déverrouillage refusé', { deck: label, error: String(error) })
         })
     }
   }
@@ -228,6 +262,7 @@ export class AudioEngine {
       const state = this.context.state as string
       if (state === 'running') {
         this.contextStuck = false
+        this.unlockDecks(false)
         return this.context
       }
       // Toujours interrompu après un appel, ou relance déjà refusée : iOS ne le rendra pas. On
@@ -235,6 +270,7 @@ export class AudioEngine {
       // l'app). Le contrôleur relance alors le morceau à sa position.
       if (state !== 'interrupted' && !this.contextStuck) {
         void this.context.resume()
+        this.unlockDecks(false)
         return this.context
       }
       this.rebuild()
@@ -300,7 +336,7 @@ export class AudioEngine {
     // Contexte créé dans un geste : on y fait jouer un silence aux DEUX decks. iOS ne rattache
     // l'écran verrouillé (titre, lecture/pause, voiture) qu'à un élément déjà lancé par un geste ;
     // sans ça, un morceau sur deux (celui du deck jamais touché) s'y affichait « en pause ».
-    if (!this.bufferPlayback) this.unlock(true)
+    if (!this.bufferPlayback) this.unlockDecks(true)
     return context
   }
 
@@ -462,11 +498,31 @@ export class AudioEngine {
       this.arm()
     } catch (error) {
       if (generation !== this.generation) return
+      if (isNotAllowed(error)) {
+        // Morceau chargé et prêt : il attend un toucher, sans passer au suivant.
+        this.blocked(incoming, 'lancement')
+        this.prepareNext()
+        return
+      }
       this.events.onError(
         track,
         error instanceof Error ? error.message : t('Lecture impossible', 'Playback failed'),
       )
     }
+  }
+
+  /** Lecture refusée faute de geste : pause franche, morceau gardé, l'utilisateur relance. */
+  private blocked(deck: Deck, where: string) {
+    this.wantPlaying = false
+    this.interrupted = null
+    this.disarm()
+    this.diagnostic('lecture refusée sans geste', {
+      where,
+      deck: deck.element.dataset.deck ?? '?',
+      unlocked: this.decks?.map((d) => d.unlocked) ?? [],
+    })
+    this.events.onPlayingChange(false)
+    if (deck.track) this.events.onBlocked?.(deck.track)
   }
 
   async resume(): Promise<void> {
@@ -476,8 +532,17 @@ export class AudioEngine {
     if (!deck?.track) return
     this.wantPlaying = true
     this.interrupted = null
+    // play() AVANT toute attente : iOS ne l'accepte que pendant le geste (attendre d'abord la
+    // relance du contexte audio le faisait refuser). Le contexte, lui, a été relancé plus haut.
+    const started = deck.play()
     await this.context?.resume().catch(() => undefined)
-    await deck.play()
+    try {
+      await started
+    } catch (error) {
+      if (!isNotAllowed(error)) throw error
+      this.blocked(deck, 'reprise')
+      return
+    }
     deck.rampGain(1, START_FADE_S)
     this.events.onPlayingChange(true)
     this.arm()
@@ -757,6 +822,11 @@ export class AudioEngine {
           // Transition interrompue entre-temps (saut, pause) : B ne doit pas partir seul.
           if (generation !== this.generation || this.running?.b !== to) return
           to.play().catch((error: unknown) => {
+            if (isNotAllowed(error)) {
+              this.finishTransition()
+              this.blocked(to, 'enchaînement différé')
+              return
+            }
             this.events.onError(
               next,
               error instanceof Error ? error.message : t('Enchaînement impossible', 'Transition failed'),
@@ -775,6 +845,10 @@ export class AudioEngine {
         if (Math.abs(to.position - expected) > 0.25) to.element.currentTime = Math.max(0, expected)
       }
     } catch (error) {
+      if (isNotAllowed(error) && generation === this.generation) {
+        this.transitionRefused(from, to, next)
+        return
+      }
       this.events.onError(
         next,
         error instanceof Error ? error.message : t('Enchaînement impossible', 'Transition failed'),
@@ -807,6 +881,31 @@ export class AudioEngine {
     }
     this.events.onTransitionFired?.(lateBy, plan)
     this.events.onAdvance(next)
+  }
+
+  /**
+   * iOS refuse de lancer B (deck jamais autorisé). Tant que A joue, on le laisse finir : sa fin
+   * retentera l'enchaînement. A fini : B devient le morceau en cours, en pause, prêt à être
+   * relancé d'un toucher (avant : erreur, puis saut au suivant, refusé lui aussi).
+   */
+  private transitionRefused(from: Deck, to: Deck, next: Track) {
+    to.setGain(0)
+    if (from.playing) {
+      this.diagnostic('enchaînement refusé sans geste : le morceau continue', {
+        deck: to.element.dataset.deck ?? '?',
+      })
+      return
+    }
+    this.transitionToken++
+    this.activeIndex = this.activeIndex === 0 ? 1 : 0
+    this.nextTrack = null
+    this.nextPlan = null
+    this.prepared = null
+    from.unload()
+    to.resetEffects()
+    to.setRate(1)
+    this.events.onAdvance(next)
+    this.blocked(to, 'enchaînement')
   }
 
   /**
@@ -1162,8 +1261,10 @@ export class AudioEngine {
       this.diagnostic('reprise après coupure réseau')
       this.prepareNext()
       this.arm()
-    } catch {
-      if (stillWanted()) this.recoverNetwork(deck)
+    } catch (error) {
+      if (!stillWanted()) return
+      if (isNotAllowed(error)) this.blocked(deck, 'reprise après coupure réseau')
+      else this.recoverNetwork(deck)
     }
   }
 
@@ -1198,6 +1299,9 @@ export class AudioEngine {
       // Pause qui ne vient pas de l'app : iOS (appel, Siri, GPS, casque ou voiture débranché).
       // À la fin d'un morceau, `pause` précède `ended` : ce n'en est pas une.
       if (isSilent(deck.element.src) || deck !== this.active || deck.element.ended) return
+      // Déverrouillage (play() puis pause() dans le geste) suivi d'une vraie lecture : l'élément
+      // rejoue déjà, ce n'est pas une pause.
+      if (!deck.element.paused) return
       // Rechargement après une coupure réseau : c'est l'app qui recharge, pas une pause.
       if (!this.wantPlaying || !deck.track || this.recovery) return
       this.systemPause('pause imposée par le système')
@@ -1205,6 +1309,8 @@ export class AudioEngine {
     deck.element.addEventListener('play', () => {
       // Reprise par le système (fin d'interruption iOS) : l'app se remet en lecture avec lui.
       if (isSilent(deck.element.src) || deck !== this.active || !deck.track || this.wantPlaying) return
+      // Déverrouillage (play() puis pause() aussitôt) : l'élément est déjà reparti en pause.
+      if (deck.element.paused) return
       this.wantPlaying = true
       this.interrupted = null
       this.diagnostic('reprise par le système')

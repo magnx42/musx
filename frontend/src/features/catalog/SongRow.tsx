@@ -11,13 +11,18 @@ export function SongRow({
   index,
   onMenu,
   inAlbum = false,
+  showAlbum = false,
 }: {
   song: Suggestion
   index: number
   onMenu: (target: RemoteTarget) => void
-  /** Page d'album : pas de pochette (la même partout), les artistes plutôt que l'album. */
+  /** Page d'album : pas de pochette (la même partout). */
   inAlbum?: boolean
+  /** Page d'un artiste : l'artiste est déjà connu, on montre l'album à la place. Partout
+   * ailleurs (mix, découvertes), l'artiste : l'album seul ne dit pas qui chante. */
+  showAlbum?: boolean
 }) {
+  const detail = showAlbum ? song.album : song.artists.join(', ') || song.album
   const pending = useRemote((s) => s.pending[song.youtube_id])
   const target: RemoteTarget = { song, trackId: song.track?.id ?? null }
   return (
@@ -39,9 +44,7 @@ export function SongRow({
           <span className="flex items-center gap-1.5 truncate text-sm text-[var(--color-fg-muted)]">
             {song.kind !== 'official' && <KindBadge kind={song.kind} />}
             <span className="truncate">
-              {[inAlbum ? song.artists.join(', ') : song.album, formatDuration(song.duration_s)]
-                .filter(Boolean)
-                .join(' · ')}
+              {[detail, formatDuration(song.duration_s)].filter(Boolean).join(' · ')}
             </span>
           </span>
         </span>

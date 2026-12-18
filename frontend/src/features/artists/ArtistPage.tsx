@@ -89,7 +89,7 @@ export function ArtistPage() {
           </h2>
           <ol className="space-y-0.5">
             {songs.map((song, i) => (
-              <SongRow key={song.youtube_id} song={song} index={i + 1} onMenu={setMenu} />
+              <SongRow key={song.youtube_id} song={song} index={i + 1} onMenu={setMenu} showAlbum />
             ))}
           </ol>
           {data.songs.length > POPULAR_SHOWN && (

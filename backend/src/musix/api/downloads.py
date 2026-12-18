@@ -13,6 +13,7 @@ from musix.db.models import DownloadJob, Playlist
 from musix.deps import CurrentUserDep, DbDep, JobsDep
 from musix.i18n import t
 from musix.jobs.tasks import parse_text_list
+from musix.library import external
 from musix.library.dedupe import find_duplicate
 from musix.library.playlists import append_tracks
 from musix.youtube.ytdlp import YOUTUBE_ID, is_playlist_url
@@ -180,12 +181,14 @@ async def import_text(
 
 @router.post("/imports/playlist", status_code=status.HTTP_202_ACCEPTED)
 async def import_playlist(body: PlaylistImportIn, user: CurrentUserDep, jobs: JobsDep) -> ImportOut:
-    if not is_playlist_url(body.url):
+    if not is_playlist_url(body.url) and external.detect(body.url) is None:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             t(
-                "Lien invalide : colle un lien de playlist YouTube ou YouTube Music (avec list=…)",
-                "Invalid link: paste a YouTube or YouTube Music playlist link (with list=…)",
+                "Lien invalide : colle le lien d'une playlist ou d'un album YouTube Music, "
+                "YouTube, Spotify, Deezer ou Apple Music",
+                "Invalid link: paste a YouTube Music, YouTube, Spotify, Deezer or Apple Music "
+                "playlist or album link",
             ),
         )
     await jobs.queue.enqueue("import_playlist", user.id, body.url.strip(), body.create_playlist)

@@ -32,6 +32,12 @@ export class Deck {
   readonly echoDelay: DelayNode
   private readonly echoFeedback: GainNode
   track: Track | null = null
+  /**
+   * iOS : l'élément a déjà été lancé (ou relancé) dans un geste de l'utilisateur, donc un
+   * `play()` plus tard, hors geste (enchaînement, morceau téléchargé), sera accepté. Faux tant
+   * que ce n'est pas prouvé : un élément créé ou chargé hors geste reste bloqué.
+   */
+  unlocked = false
   private readonly context: AudioContext
 
   constructor(context: AudioContext, destination: AudioNode, label: string, buffered = false) {
@@ -200,7 +206,13 @@ export class Deck {
   }
 
   async play(): Promise<void> {
-    await this.element.play()
+    try {
+      await this.element.play()
+      this.unlocked = true
+    } catch (error) {
+      if (isNotAllowed(error)) this.unlocked = false
+      throw error
+    }
   }
 
   pause() {
@@ -217,6 +229,11 @@ export class Deck {
     this.element.removeAttribute('src')
     this.element.load()
   }
+}
+
+/** Lecture refusée par le navigateur faute de geste de l'utilisateur (iOS surtout). */
+export function isNotAllowed(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'NotAllowedError'
 }
 
 function waitFor(

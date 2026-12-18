@@ -22,7 +22,7 @@ from musix.db.models import DownloadJob, Playlist, Track
 from musix.i18n import t
 from musix.jobs.context import JobContext
 from musix.jobs.queue import TaskFn
-from musix.library import storage
+from musix.library import external, storage
 from musix.library.covers_store import write_cover_set
 from musix.library.dedupe import find_duplicate, match_artist, match_title
 from musix.library.metadata import TrackMeta, resolve_metadata
@@ -31,7 +31,7 @@ from musix.library.purge import purge
 from musix.media import audio, covers, musicbrainz
 from musix.media.tagging import Tags, write_tags
 from musix.youtube.thumbnails import resized, video_thumbnail
-from musix.youtube.ytdlp import YOUTUBE_ID, YtDlp, YtDlpError
+from musix.youtube.ytdlp import YOUTUBE_ID, YtDlp, YtDlpError, is_playlist_url
 
 log = logging.getLogger("musix.jobs")
 
@@ -480,6 +480,9 @@ async def import_text(
 
 
 async def import_playlist(jc: JobContext, user_id: int, url: str, create_playlist: bool) -> None:
+    if not is_playlist_url(url):
+        await _import_external(jc, user_id, url, create_playlist)
+        return
     ytdlp = YtDlp(jc.settings)
     await jc.throttle.wait()
     try:
@@ -522,6 +525,39 @@ async def import_playlist(jc: JobContext, user_id: int, url: str, create_playlis
         user_id,
         {"type": "import", "done": count, "total": count, "playlist_id": playlist_id},
     )
+
+
+async def _import_external(jc: JobContext, user_id: int, url: str, create_playlist: bool) -> None:
+    """Playlist Deezer, Spotify ou Apple Music (D-065) : chaque morceau est cherché sur YouTube
+    Music comme une ligne d'import texte."""
+    try:
+        playlist = await external.fetch_playlist(jc.http, url)
+    except external.ExternalError as exc:
+        await jc.events.publish(user_id, {"type": "import", "error": str(exc)})
+        return
+    except Exception:
+        log.warning("import : lecture de %s en échec", url, exc_info=True)
+        await jc.events.publish(
+            user_id,
+            {
+                "type": "import",
+                "error": t("Playlist illisible pour le moment.", "Playlist unreadable for now."),
+            },
+        )
+        return
+    playlist_id: int | None = None
+    if create_playlist:
+
+        def save_playlist() -> int:
+            with jc.db.session_factory() as db:
+                row = Playlist(user_id=user_id, name=playlist.title[:200])
+                db.add(row)
+                db.commit()
+                return row.id
+
+        playlist_id = await blocking(save_playlist)
+    log.info("import %s : %d morceaux (%s)", playlist.service, len(playlist.tracks), playlist.title)
+    await import_text(jc, user_id, [track.query for track in playlist.tracks], playlist_id)
 
 
 async def purge_unlistened(jc: JobContext) -> int:
