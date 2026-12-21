@@ -343,7 +343,10 @@ export class AudioEngine {
       new Deck(context, master, 'A', this.bufferPlayback),
       new Deck(context, master, 'B', this.bufferPlayback),
     ]
-    for (const deck of this.decks) this.watch(deck)
+    for (const deck of this.decks) {
+      deck.normalize = this.normalize
+      this.watch(deck)
+    }
     this.applyVolume()
     // Contexte créé dans un geste : on y fait jouer un silence aux DEUX decks. iOS ne rattache
     // l'écran verrouillé (titre, lecture/pause, voiture) qu'à un élément déjà lancé par un geste ;
@@ -432,6 +435,17 @@ export class AudioEngine {
   setSettings(settings: TransitionSettings) {
     this.settings = settings
     this.arm()
+  }
+
+  /** Même volume pour tous les sons (D-067) : coupé, chaque morceau garde le niveau de son master. */
+  private normalize = true
+
+  setNormalize(on: boolean) {
+    this.normalize = on
+    for (const deck of this.decks ?? []) {
+      deck.normalize = on
+      deck.setNormalization(deck.track?.gain_db ?? 0)
+    }
   }
 
   setVolume(volume: number, muted: boolean) {

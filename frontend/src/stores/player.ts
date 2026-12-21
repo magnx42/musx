@@ -16,6 +16,8 @@ export interface PlayerSettings extends TransitionSettings {
   /** Fin d'une playlist, d'un album… : continuer avec des sons du même style (D-052). Absent
    * des réglages enregistrés avant : activé. */
   autoplay?: boolean
+  /** Même volume pour tous les morceaux (normalisation, D-067). Absent : activé. */
+  normalize?: boolean
 }
 
 export interface PlayerState {
@@ -100,7 +102,7 @@ export const usePlayer = create<PlayerState>()(
       repeat: 'off',
       playing: false,
       position: 0,
-      volume: 0.9,
+      volume: 1,
       muted: false,
       settings: DEFAULT_SETTINGS,
       fullscreen: false,

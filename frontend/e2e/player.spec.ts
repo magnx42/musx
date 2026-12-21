@@ -627,3 +627,28 @@ test('lecture refusée par iOS : le morceau reste prêt en pause, un toucher le 
   await expect(current).toBeVisible()
   await expect.poll(() => position(page), { timeout: 10_000 }).toBeGreaterThan(1)
 })
+
+test('téléphone : le son est toujours à 100 %, on dose avec les boutons du téléphone', async ({
+  page,
+  browserName,
+}) => {
+  await login(page)
+  const prefix = `volume ${browserName} ${unique()}`
+  const [title = ''] = await seed(page, prefix, 1)
+  await playTrack(page, prefix, title)
+  await expect.poll(() => position(page), { timeout: 10_000 }).toBeGreaterThan(0.5)
+  const gain = () =>
+    page.evaluate<number>(`Math.round(window.__musix.player.masterNode.gain.value * 100) / 100`)
+  // Grand écran : le curseur de volume s'applique (courbe au carré : 0,3² = 0,09).
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await bar(page).getByRole('slider', { name: 'Volume' }).fill('0.3')
+  await expect.poll(gain).toBe(0.09)
+  // Téléphone : pas de curseur, donc 100 %, quel que soit le volume enregistré.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(gain).toBe(1)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect.poll(gain).toBe(0.09)
+  // Volume remis à 100 % : il est enregistré sur le compte, partagé avec les autres tests.
+  await bar(page).getByRole('slider', { name: 'Volume' }).fill('1')
+  await expect.poll(gain).toBe(1)
+})

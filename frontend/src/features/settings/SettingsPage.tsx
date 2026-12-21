@@ -160,6 +160,26 @@ export function SettingsPage() {
         <label className="flex items-start gap-3 pt-2 text-sm">
           <input
             type="checkbox"
+            checked={settings.normalize !== false}
+            onChange={(e) => {
+              update({ normalize: e.target.checked })
+            }}
+            className="mt-0.5 size-5 shrink-0 accent-[var(--color-accent)]"
+          />
+          <span>
+            {t('Même volume pour tous les sons', 'Same volume for every track')}
+            <span className="block text-[var(--color-fg-muted)]">
+              {t(
+                'Les morceaux trop forts sont un peu baissés pour qu’aucun ne saute aux oreilles, surtout pendant les enchaînements. Décoché : chaque son garde le volume de son enregistrement, plus fort pour les sons récents (comme Apple Music par défaut).',
+                'Overly loud tracks are turned down a little so none jumps out, especially during transitions. Unchecked: each track keeps its recording’s level, louder for recent music (like Apple Music by default).',
+              )}
+            </span>
+          </span>
+        </label>
+
+        <label className="flex items-start gap-3 pt-2 text-sm">
+          <input
+            type="checkbox"
             checked={settings.reorderForMix}
             disabled
             onChange={(e) => {

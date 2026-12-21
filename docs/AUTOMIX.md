@@ -17,7 +17,7 @@ Lancée après chaque téléchargement (tâche `analyze_track`), ré-analyse uni
 | `tempo_stable`, `tempo_variation`, `local_bpm` | grille | variation = (p95 − p5) / médiane du tempo local (fenêtres de 8 beats) |
 | `phrases` (8/16/32), `phrase_offset` | énergie par mesure | décalage qui place les plus forts changements d'énergie en début de phrase |
 | `key`, `camelot`, `key_strength` | essentia `KeyExtractor` (edma) | |
-| `loudness` : `integrated_lufs`, `true_peak_db`, `gain_db` | essentia EBU R128, true peak ×4 | gain vers -14 LUFS plafonné à -1 dBTP |
+| `loudness` : `integrated_lufs`, `true_peak_db`, `gain_db` | essentia EBU R128, true peak ×4 | gain vers -11 LUFS plafonné à -1 dBTP (D-067) |
 | `bars` : `energy`, `low`, `mid`, `high` (0..1) | FFT par mesure | graves < 200 Hz (bass swap), médiums 300 Hz-3 kHz (voix) |
 | `sections` | énergie par phrase | intro (≤ 35 %), couplet, drop, break, outro (≥ 70 %) |
 | `cues.entries` / `cues.exits` | sections | entrée : début de grille, fin d'intro ; sortie : début d'outro, dernière phrase |

@@ -108,12 +108,16 @@ def test_harmonic_compatibility() -> None:
 
 
 def test_normalization_gain_respects_true_peak() -> None:
-    # Master moderne très fort : -9 LUFS, true peak +1.8 dBTP → baissé de 5 dB.
-    assert normalization_gain(-9.0, 1.8) == -5.0
+    # Master moderne très fort : -9 LUFS, true peak +1.8 dBTP → baissé de 2,8 dB (crête -1 dBTP).
+    assert normalization_gain(-9.0, 1.8) == -2.8
+    # Master actuel à -8 LUFS, crêtes -2 dBTP : ramené à la cible de -11 LUFS.
+    assert normalization_gain(-8.0, -2.0) == -3.0
     # Vieux master calme : -20 LUFS, crête -3 dBTP → remonté, mais plafonné à -1 dBTP.
     assert normalization_gain(-20.0, -3.0) == 2.0
-    # Très calme et crêtes basses : +6 dB.
-    assert normalization_gain(-20.0, -10.0) == 6.0
+    # Très calme et crêtes basses : +9 dB jusqu'à -11 LUFS.
+    assert normalization_gain(-20.0, -10.0) == 9.0
+    # Jamais plus de +12 dB.
+    assert normalization_gain(-30.0, -20.0) == 12.0
 
 
 def test_sections_and_cues() -> None:

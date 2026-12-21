@@ -55,3 +55,50 @@ def _revision_count(cfg: Config) -> int:
     from alembic.script import ScriptDirectory
 
     return len(list(ScriptDirectory.from_config(cfg).walk_revisions()))
+
+
+def test_louder_target_recomputes_stored_gains(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-067 : les gains déjà calculés passent de -14 à -11 LUFS sans réanalyse (et reviennent)."""
+    url = f"sqlite:///{tmp_path / 'g.db'}"
+    monkeypatch.setenv("MUSIX_DATABASE_URL", url)
+    get_settings.cache_clear()
+    cfg = Config(str(BACKEND / "alembic.ini"))
+    cfg.set_main_option("script_location", str(BACKEND / "alembic"))
+    engine = create_engine(url)
+    try:
+        command.upgrade(cfg, "b6c1f4a9d7e2")
+        loud = '{"loudness": {"integrated_lufs": -8.0, "true_peak_db": -2.0, "gain_db": -6.0}}'
+        peaky = '{"loudness": {"integrated_lufs": -9.0, "true_peak_db": 1.8, "gain_db": -5.0}}'
+        with engine.begin() as c:
+            for i, (data, gain) in enumerate(((loud, -6.0), (peaky, -5.0), ("{}", None)), 1):
+                c.execute(
+                    text(
+                        "INSERT INTO tracks (id, source_kind, title, artist, match_artist,"
+                        " match_title, duration_s, trim_start_s, audio_path, file_size, codec,"
+                        " transcoded, created_at, updated_at, gain_db, radio)"
+                        " VALUES (:i, 'official', 't', 'a', 'a', 't', 100, 0, :p, 1, 'aac', 0,"
+                        " '2026-01-01', '2026-01-01', :g, 0)"
+                    ),
+                    {"i": i, "p": f"a/{i}.m4a", "g": gain},
+                )
+                c.execute(
+                    text(
+                        "INSERT INTO track_analyses (track_id, version, data, analyzed_at)"
+                        " VALUES (:i, 4, :d, '2026-01-01')"
+                    ),
+                    {"i": i, "d": data},
+                )
+        command.upgrade(cfg, "head")
+
+        def gains() -> list[float | None]:
+            with engine.connect() as c:
+                return [r[0] for r in c.execute(text("SELECT gain_db FROM tracks ORDER BY id"))]
+
+        assert gains() == [-3.0, -2.8, None]
+        command.downgrade(cfg, "b6c1f4a9d7e2")
+        assert gains() == [-6.0, -5.0, None]
+    finally:
+        engine.dispose()
+        get_settings.cache_clear()

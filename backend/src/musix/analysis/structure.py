@@ -10,14 +10,17 @@ from numpy.typing import NDArray
 
 FloatArray = NDArray[np.float64]
 
-TARGET_LUFS = -14.0
+#: -11 et non -14 (D-067) : à -14, trois morceaux sur quatre d'une bibliothèque actuelle étaient
+#: baissés de plus de 3 dB et l'app sonnait nettement moins fort qu'Apple Music. Au-delà de -11,
+#: le plafond de true peak bloque presque tout : viser plus fort ne changerait rien.
+TARGET_LUFS = -11.0
 MAX_MIXABLE_TEMPO_VARIATION = 0.08
 MAX_TRUE_PEAK_DB = -1.0
 MAX_BOOST_DB = 12.0
 
 
 def normalization_gain(integrated_lufs: float, true_peak_db: float) -> float:
-    """Gain vers -14 LUFS, plafonné pour que le true peak reste sous -1 dBTP.
+    """Gain vers -11 LUFS, plafonné pour que le true peak reste sous -1 dBTP.
 
     Les masters récents très forts (true peak décodé à +1/+2 dBTP, constaté) sont simplement
     baissés ; un vieux master calme est remonté sans jamais écrêter.

@@ -818,15 +818,30 @@ export function initPlayer(): () => void {
 
   const state = usePlayer.getState()
   engine.setSettings(state.settings)
-  engine.setVolume(state.volume, state.muted)
+  engine.setNormalize(state.settings.normalize !== false)
+  // Téléphone : pas de curseur de volume dans l'app, donc toujours 100 % ; on dose avec les
+  // boutons du téléphone. Avant, un volume réglé sur ordinateur (synchronisé) ou les 90 % par
+  // défaut s'appliquaient sans qu'on puisse les changer (D-067).
+  const narrow = window.matchMedia('(max-width: 767px)')
+  const applyVolume = () => {
+    const s = usePlayer.getState()
+    if (narrow.matches) engine.setVolume(1, false)
+    else engine.setVolume(s.volume, s.muted)
+  }
+  applyVolume()
+  narrow.addEventListener('change', applyVolume)
   engine.setEqualizer(useEqualizer.getState().gains)
   const unsubscribeEq = useEqualizer.subscribe((next, prev) => {
     if (next.gains !== prev.gains) engine.setEqualizer(next.gains)
   })
 
   const unsubscribe = usePlayer.subscribe((next, prev) => {
-    if (next.settings !== prev.settings) engine.setSettings(next.settings)
-    if (next.volume !== prev.volume || next.muted !== prev.muted) engine.setVolume(next.volume, next.muted)
+    if (next.settings !== prev.settings) {
+      engine.setSettings(next.settings)
+      if (next.settings.normalize !== prev.settings.normalize)
+        engine.setNormalize(next.settings.normalize !== false)
+    }
+    if (next.volume !== prev.volume || next.muted !== prev.muted) applyVolume()
     if (next.queue !== prev.queue || next.repeat !== prev.repeat || next.index !== prev.index) {
       if (engine.current && !remote) syncNext()
     }
@@ -849,6 +864,7 @@ export function initPlayer(): () => void {
     window.clearInterval(interval)
     window.clearInterval(mediaInterval)
     window.removeEventListener('pagehide', onHide)
+    narrow.removeEventListener('change', applyVolume)
     document.removeEventListener('visibilitychange', onHide)
     initialized = false
   }

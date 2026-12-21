@@ -38,6 +38,8 @@ export class Deck {
    * que ce n'est pas prouvé : un élément créé ou chargé hors geste reste bloqué.
    */
   unlocked = false
+  /** Normalisation appliquée (réglage « même volume pour tous les sons »). */
+  normalize = true
   /** Dernière tentative de déverrouillage (horloge `performance.now()`). */
   unlockTriedAt = -Infinity
   private readonly context: AudioContext
@@ -175,7 +177,7 @@ export class Deck {
       element.src = track.audio_url
       element.load()
     }
-    // Gain calculé par l'analyse (vers -14 LUFS, true peak ≤ -1 dBTP) ; 0 dB sinon.
+    // Gain calculé par l'analyse (vers -11 LUFS, true peak ≤ -1 dBTP) ; 0 dB sinon.
     this.setNormalization(track.gain_db ?? 0)
     this.resetEffects()
     this.setRate(1)
@@ -185,7 +187,9 @@ export class Deck {
 
   /** Gain de normalisation (dB) calculé par l'analyse (phase 4) ; 0 dB en attendant. */
   setNormalization(gainDb: number) {
-    this.normalization.gain.value = 10 ** (gainDb / 20)
+    const value = this.normalize ? 10 ** (gainDb / 20) : 1
+    // En douceur : le réglage peut changer pendant la lecture (pas de clic).
+    this.normalization.gain.setTargetAtTime(value, this.context.currentTime, 0.05)
   }
 
   setGain(value: number, at = this.context.currentTime) {
