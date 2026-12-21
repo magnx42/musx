@@ -139,6 +139,8 @@ export class AudioEngine {
   private eqGains: EqGains = [...FLAT]
   private eqNodes: BiquadFilterNode[] = []
   private eqPreamp: GainNode | null = null
+  /** Booster de volume (D-068), ajouté au préampli de l'égaliseur, avant le limiteur. */
+  private boostDb = 0
   /**
    * Ce que l'utilisateur a demandé (lecture ou pause), indépendamment de ce que fait le système.
    * Sert à reconnaître une pause imposée par iOS (appel, Siri, GPS, sortie Bluetooth changée).
@@ -314,7 +316,7 @@ export class AudioEngine {
       return filter
     })
     const preamp = context.createGain()
-    preamp.gain.value = 10 ** (preampDb(this.eqGains) / 20)
+    preamp.gain.value = 10 ** ((preampDb(this.eqGains) + this.boostDb) / 20)
     let chain: AudioNode = master
     for (const band of bands) chain = chain.connect(band)
     chain.connect(preamp).connect(limiter)
@@ -463,7 +465,13 @@ export class AudioEngine {
     this.eqNodes.forEach((node, i) => {
       node.gain.setTargetAtTime(this.eqGains[i] ?? 0, now, 0.05)
     })
-    this.eqPreamp.gain.setTargetAtTime(10 ** (preampDb(this.eqGains) / 20), now, 0.05)
+    this.eqPreamp.gain.setTargetAtTime(10 ** ((preampDb(this.eqGains) + this.boostDb) / 20), now, 0.05)
+  }
+
+  /** Booster de volume : quelques dB de plus, le limiteur empêche la saturation. */
+  setBoost(db: number) {
+    this.boostDb = Math.max(0, db)
+    this.setEqualizer(this.eqGains)
   }
 
   /** Nœuds de l'égaliseur (tests e2e : vérifier que le réglage atteint vraiment le son). */

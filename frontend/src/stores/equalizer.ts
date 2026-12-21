@@ -5,10 +5,13 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 
-import { EQ_PRESETS, FLAT, sanitizeGains, withGain, type EqGains } from '@/audio/equalizer'
+import { EQ_PRESETS, FLAT, sanitizeBoost, sanitizeGains, withGain, type EqGains } from '@/audio/equalizer'
 
 interface EqualizerState {
   gains: EqGains
+  /** Booster de volume en dB (0 à 12), propre à l'appareil comme l'égaliseur (D-068). */
+  boostDb: number
+  setBoost: (db: number) => void
   setGain: (band: number, db: number) => void
   applyPreset: (id: string) => void
   reset: () => void
@@ -18,6 +21,10 @@ export const useEqualizer = create<EqualizerState>()(
   persist(
     (set, get) => ({
       gains: [...FLAT],
+      boostDb: 0,
+      setBoost: (db) => {
+        set({ boostDb: sanitizeBoost(db) })
+      },
       setGain: (band, db) => {
         set({ gains: withGain(get().gains, band, db) })
       },
@@ -33,10 +40,11 @@ export const useEqualizer = create<EqualizerState>()(
       name: 'musix-equalizer',
       version: 1,
       storage: createJSONStorage(() => localStorage),
-      partialize: (s) => ({ gains: s.gains }),
+      partialize: (s) => ({ gains: s.gains, boostDb: s.boostDb }),
       merge: (persisted, current) => ({
         ...current,
         gains: sanitizeGains((persisted as { gains?: unknown } | undefined)?.gains),
+        boostDb: sanitizeBoost((persisted as { boostDb?: unknown } | undefined)?.boostDb),
       }),
     },
   ),

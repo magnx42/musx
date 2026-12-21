@@ -831,8 +831,10 @@ export function initPlayer(): () => void {
   applyVolume()
   narrow.addEventListener('change', applyVolume)
   engine.setEqualizer(useEqualizer.getState().gains)
+  engine.setBoost(useEqualizer.getState().boostDb)
   const unsubscribeEq = useEqualizer.subscribe((next, prev) => {
     if (next.gains !== prev.gains) engine.setEqualizer(next.gains)
+    if (next.boostDb !== prev.boostDb) engine.setBoost(next.boostDb)
   })
 
   const unsubscribe = usePlayer.subscribe((next, prev) => {

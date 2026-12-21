@@ -122,6 +122,16 @@ export function isFlat(gains: EqGains): boolean {
  * Atténuation avant le limiteur : la plus forte bande montée, compensée entièrement. Un morceau
  * normalisé (-14 LUFS, crêtes ≤ -1 dBTP) ne fait donc jamais pomper le limiteur.
  */
+/** Booster de volume (D-068) : gain ajouté avant le limiteur, en dB. */
+export const BOOST_MAX_DB = 12
+/** Au-delà, le limiteur travaille beaucoup : le son peut perdre du relief. */
+export const BOOST_WARN_DB = 6
+
+export function sanitizeBoost(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0
+  return Math.round(Math.max(0, Math.min(BOOST_MAX_DB, value)))
+}
+
 export function preampDb(gains: EqGains): number {
   return -Math.max(0, ...gains)
 }

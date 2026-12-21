@@ -4,6 +4,7 @@ import { usePlayer } from '@/stores/player'
 
 import { OfflineSection } from '@/features/offline/Offline'
 
+import { BoostSection } from './BoostSection'
 import { EqualizerSection } from './EqualizerSection'
 import { PasswordSection } from './PasswordSection'
 import { PrivacySection } from './PrivacySection'
@@ -196,6 +197,7 @@ export function SettingsPage() {
         </label>
       </fieldset>
 
+      <BoostSection />
       <EqualizerSection />
 
       <section className="glass hidden rounded-[var(--radius-card)] p-5 md:block md:p-6">

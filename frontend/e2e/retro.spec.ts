@@ -142,3 +142,31 @@ test('égaliseur : préréglage, réglage fin, gardé sur l’appareil, appliqu�
   await expect(eq.getByRole('button', { name: 'Plat' })).toHaveAttribute('aria-pressed', 'true')
   await expect(reset).toBeDisabled()
 })
+
+test('booster de volume : quelques dB de plus jusqu’au son, gardés sur l’appareil', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(90_000)
+  await login(page)
+  await playOne(page, `booster ${browserName} ${unique()}`)
+  await page.getByRole('button', { name: 'Compte e2e' }).filter({ visible: true }).first().click()
+  await page.getByRole('menuitem', { name: 'Réglages' }).filter({ visible: true }).first().click()
+  const boost = page.getByRole('region', { name: 'Booster de volume' }).getByRole('slider')
+  await expect(boost).toHaveAttribute('aria-valuetext', 'Désactivé')
+  const preamp = () =>
+    page.evaluate<number | null>(
+      `(() => { const s = window.__musix.player.equalizerState; return s && Math.round(s.preamp * 100) / 100 })()`,
+    )
+  await expect.poll(preamp, { timeout: 10_000 }).toBe(1)
+  await boost.fill('6')
+  await expect(boost).toHaveAttribute('aria-valuetext', '+6 dB')
+  // +6 dB = ×2 en amplitude, avant le limiteur.
+  await expect.poll(preamp).toBe(2)
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Booster de volume' }).getByRole('slider')).toHaveAttribute(
+    'aria-valuetext',
+    '+6 dB',
+  )
+  await page.getByRole('region', { name: 'Booster de volume' }).getByRole('slider').fill('0')
+})

@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
-import { EQ_PRESETS, FLAT, isFlat, matchPreset, preampDb, sanitizeGains, withGain } from './equalizer'
+import {
+  BOOST_MAX_DB,
+  EQ_PRESETS,
+  FLAT,
+  isFlat,
+  matchPreset,
+  preampDb,
+  sanitizeBoost,
+  sanitizeGains,
+  withGain,
+} from './equalizer'
 
 describe('égaliseur', () => {
   it('reconnaît un préréglage, sinon « personnalisé »', () => {
@@ -33,5 +43,17 @@ describe('égaliseur', () => {
       expect(preset.gains.every((g) => g >= -12 && g <= 12)).toBe(true)
     }
     expect(new Set(EQ_PRESETS.map((p) => p.gains.join())).size).toBe(EQ_PRESETS.length)
+  })
+})
+
+describe('booster de volume', () => {
+  it('reste entre 0 et +12 dB, par pas de 1 dB', () => {
+    expect(sanitizeBoost(6)).toBe(6)
+    expect(sanitizeBoost(4.6)).toBe(5)
+    expect(sanitizeBoost(40)).toBe(BOOST_MAX_DB)
+    expect(sanitizeBoost(-3)).toBe(0)
+    expect(sanitizeBoost('6')).toBe(0)
+    expect(sanitizeBoost(Number.NaN)).toBe(0)
+    expect(sanitizeBoost(undefined)).toBe(0)
   })
 })
