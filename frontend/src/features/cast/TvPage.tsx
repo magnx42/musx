@@ -6,7 +6,6 @@ import { startReceiver, useCast } from '@/audio/cast'
 import { setKaraoke } from '@/audio/karaoke'
 import { player } from '@/audio/controller'
 import { ME_KEY, useMe } from '@/features/auth/auth'
-import { AmbientCover } from '@/features/player/AmbientCover'
 import { SeekBar, TransportButtons } from '@/features/player/Controls'
 import { KaraokePanel } from '@/features/player/KaraokePanel'
 import { LyricsPanel } from '@/features/player/LyricsPanel'
@@ -15,9 +14,11 @@ import { api } from '@/lib/api'
 import { reportToServer } from '@/lib/clientLog'
 import { t } from '@/lib/i18n'
 import { useServerEvents } from '@/lib/events'
-import { currentTrack, usePlayer } from '@/stores/player'
+import { currentTrack, setPersistInterval, usePlayer } from '@/stores/player'
 import { Logo, Wordmark } from '@/ui/Logo'
 import { Cover } from '@/ui/primitives'
+
+import { TvBackdrop } from './TvBackdrop'
 
 /**
  * musX sur la télé (D-041) : `/tv` dans le navigateur de la télé. Sans compte : un code à
@@ -113,6 +114,13 @@ function Receiver() {
   useServerEvents(true)
   // Pas de reprise ni d'enregistrement de l'état du compte : la télé obéit au téléphone.
   usePlayerRuntime(true, { serverSync: false })
+  // Processeur de télé : ne pas réécrire toute la file à chaque avancée du curseur (4 fois / s).
+  useEffect(() => {
+    setPersistInterval(10_000)
+    return () => {
+      setPersistInterval(0)
+    }
+  }, [])
 
   useEffect(() => {
     if (!started) return
@@ -189,7 +197,7 @@ function TvPlayer({ name }: { name: string }) {
   const upNext = queue.slice(index + 1, index + 7)
   return (
     <main className="fixed inset-0 overflow-hidden">
-      <AmbientCover track={track} />
+      <TvBackdrop track={track} />
       <div
         className={`relative grid h-full gap-[5vw] px-[6vw] py-[6vh] ${
           view === 'cover'
@@ -213,7 +221,8 @@ function TvPlayer({ name }: { name: string }) {
               {track.album ? ` · ${track.album}` : ''}
             </p>
           </div>
-          <div className="w-[min(70vh,44vw)] text-lg">
+          {/* Calque à part : le curseur avance 4 fois par seconde sans redessiner le reste. */}
+          <div className="w-[min(70vh,44vw)] text-lg will-change-transform">
             <SeekBar />
           </div>
           {/* Utilisable aussi avec les flèches + OK de la télécommande. */}
@@ -225,7 +234,7 @@ function TvPlayer({ name }: { name: string }) {
         {view === 'lyrics' && (
           <section
             aria-label={t('Paroles', 'Lyrics')}
-            className="glass h-[80vh] min-w-0 overflow-hidden rounded-[2rem]"
+            className="tv-panel h-[80vh] min-w-0 overflow-hidden rounded-[2rem]"
           >
             <LyricsPanel large />
           </section>
@@ -233,13 +242,13 @@ function TvPlayer({ name }: { name: string }) {
         {view === 'karaoke' && (
           <section
             aria-label={t('Karaoké', 'Karaoke')}
-            className="glass h-[80vh] min-w-0 overflow-hidden rounded-[2rem]"
+            className="tv-panel h-[80vh] min-w-0 overflow-hidden rounded-[2rem]"
           >
             <KaraokePanel />
           </section>
         )}
         {view === 'queue' && (
-          <section aria-label={t('À suivre', 'Up next')} className="glass min-w-0 rounded-[2rem] p-[2vw]">
+          <section aria-label={t('À suivre', 'Up next')} className="tv-panel min-w-0 rounded-[2rem] p-[2vw]">
             <h2 className="mb-[2vh] text-[clamp(1.5rem,2vw,2.5rem)] font-semibold">
               {t('À suivre', 'Up next')}
             </h2>

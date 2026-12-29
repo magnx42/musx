@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { createJSONStorage, persist } from 'zustand/middleware'
+import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware'
 
 import { indexAfterMove, moveItem, shuffled, type RepeatMode } from '@/audio/queue'
 import type { TransitionMode, TransitionSettings } from '@/audio/transition'
@@ -91,6 +91,41 @@ let uidCounter = 0
 const uid = () =>
   `${Date.now().toString(36)}-${(uidCounter++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 const wrap = (tracks: Track[]): QueueItem[] => tracks.map((track) => ({ uid: uid(), track }))
+
+// Sauvegarde locale. Chaque changement écrit toute la file en JSON, y compris l'avancée du curseur :
+// négligeable sur un téléphone, pas sur une télé, qui espace ses écritures (D-070).
+let persistInterval = 0
+let pending: { name: string; value: StorageValue<PersistedPlayer> } | null = null
+let persistTimer: number | undefined
+
+function flushPersist() {
+  window.clearTimeout(persistTimer)
+  persistTimer = undefined
+  if (pending) localStorage.setItem(pending.name, JSON.stringify(pending.value))
+  pending = null
+}
+
+/** Délai minimal entre deux sauvegardes locales (0 : à chaque changement). */
+export function setPersistInterval(ms: number) {
+  persistInterval = ms
+  if (ms === 0) flushPersist()
+}
+
+const playerStorage: PersistStorage<PersistedPlayer> = {
+  getItem: (name) => {
+    const raw = localStorage.getItem(name)
+    return raw ? (JSON.parse(raw) as StorageValue<PersistedPlayer>) : null
+  },
+  setItem: (name, value) => {
+    pending = { name, value }
+    if (persistInterval === 0) flushPersist()
+    else persistTimer ??= window.setTimeout(flushPersist, persistInterval)
+  },
+  removeItem: (name) => {
+    pending = null
+    localStorage.removeItem(name)
+  },
+}
 
 export const usePlayer = create<PlayerState>()(
   persist(
@@ -232,7 +267,7 @@ export const usePlayer = create<PlayerState>()(
     {
       name: 'musix-player',
       version: 1,
-      storage: createJSONStorage(() => localStorage),
+      storage: playerStorage,
       partialize: (s): PersistedPlayer => ({
         queue: s.queue,
         index: s.index,

@@ -23,7 +23,6 @@ interface LyricsResponse {
  */
 export function KaraokePanel() {
   const track = usePlayer((s) => currentTrack(s))
-  const position = usePlayer((s) => s.position)
   const on = useKaraoke((s) => s.on)
   const pending = useKaraoke((s) => (track ? s.pending.includes(track.id) : false))
   const lyrics = useQuery({
@@ -34,16 +33,9 @@ export function KaraokePanel() {
   })
   const synced = lyrics.data?.synced ?? null
   const lines = useMemo(() => (synced ? parseLrc(synced) : []), [synced])
-  const index = activeLine(lines, position + 0.2)
+  const index = usePlayer((s) => activeLine(lines, s.position + 0.2))
   const current = lines[index]
   const next = lines[index + 1]
-  // Remplissage de la ligne : du début de la ligne au début de la suivante (pas de minutage
-  // mot à mot dans les paroles LRC : on suit la ligne entière).
-  const progress =
-    current && next
-      ? Math.min(1, Math.max(0, (position - current.time) / Math.max(0.5, next.time - current.time)))
-      : 0
-
   const ready = Boolean(track?.karaoke_url)
   return (
     <div className="relative flex size-full flex-col justify-center gap-6 overflow-hidden p-6 text-center md:p-10">
@@ -88,19 +80,38 @@ export function KaraokePanel() {
         </p>
       ) : (
         <>
-          <p
+          <KaraokeLine
             key={index}
-            aria-live="polite"
-            className="karaoke-line display text-[clamp(2rem,6vw,4.5rem)] leading-[1.05]"
-            style={{ ['--fill' as string]: `${String(Math.round(progress * 1000) / 10)}%` }}
-          >
-            {current?.text || '♪'}
-          </p>
+            text={current?.text || '♪'}
+            from={current?.time ?? null}
+            to={next?.time ?? null}
+          />
           <p className="text-[clamp(1.1rem,2.4vw,1.75rem)] font-semibold text-[var(--color-fg-muted)] opacity-70">
             {next?.text ?? ''}
           </p>
         </>
       )}
     </div>
+  )
+}
+
+/**
+ * Ligne chantée, seule à suivre la position. Remplissage : du début de la ligne au début de la
+ * suivante (pas de minutage mot à mot dans les paroles LRC : on suit la ligne entière).
+ */
+function KaraokeLine({ text, from, to }: { text: string; from: number | null; to: number | null }) {
+  const fill = usePlayer((s) => {
+    if (from === null || to === null) return 0
+    const progress = Math.min(1, Math.max(0, (s.position - from) / Math.max(0.5, to - from)))
+    return Math.round(progress * 1000) / 10
+  })
+  return (
+    <p
+      aria-live="polite"
+      className="karaoke-line display text-[clamp(2rem,6vw,4.5rem)] leading-[1.05]"
+      style={{ ['--fill' as string]: `${String(fill)}%` }}
+    >
+      {text}
+    </p>
   )
 }

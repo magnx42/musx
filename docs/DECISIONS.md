@@ -393,3 +393,10 @@ Format court : contexte → décision → conséquences. Les plus récentes en b
 - **« En lecture » sans son** : un suivant qui ne démarre pas laissait l'app en lecture sur un morceau fini. L'état repasse en pause et le contrôleur tente le suivant (3 essais au plus). Le chien de garde relance aussi une lecture demandée dont l'élément est arrêté depuis deux passages (`audio : en lecture sans son : relance`).
 - `seekbackward` / `seekforward` ne sont plus déclarés : iOS les affichait à la place de précédent / suivant. Se déplacer reste possible avec le curseur (`seekto`).
 - Limite : la règle de choix d'iOS n'est pas reproductible en WebKit émulé ; les tests e2e vérifient qu'un seul deck est visible. À confirmer sur l'iPhone.
+
+## D-070 · Télé fluide
+- Constat : page `/tv` saccadée. Mesuré en 1080p, processeur bridé ×6 et rendu sans carte graphique : 4 à 6 images par seconde, blocages de 360 à 515 ms, alors que le JavaScript n'occupait que 3 à 18 % du temps. C'est le dessin qui coûtait.
+- Causes : deux halos floutés animés en continu sous des calques en mode de fusion (tout l'écran redessiné à chaque image), et un flou d'arrière-plan sur les panneaux par-dessus.
+- Décision, télé seulement : fond dessiné une fois par morceau dans une image de 320 × 180 (`TvBackdrop`), fixe, en fondu au changement de morceau ; panneaux translucides sans flou (`.tv-panel`). Le lecteur du téléphone et du PC garde `AmbientCover`.
+- Paroles et karaoké ne se redessinent qu'au changement de ligne (sauf le remplissage de la ligne chantée). La file n'est plus réécrite dans le stockage local 4 fois par seconde sur la télé, mais au plus toutes les 10 s.
+- Résultat, même mesure : 60 images par seconde sur les quatre affichages. À confirmer sur la vraie télé.

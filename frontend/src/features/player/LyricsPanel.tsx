@@ -17,7 +17,6 @@ interface LyricsResponse {
 /** Paroles synchronisées (LRCLIB) : lecteur plein écran et télé. `large` : lecture à distance. */
 export function LyricsPanel({ large = false }: { large?: boolean }) {
   const track = usePlayer((s) => currentTrack(s))
-  const position = usePlayer((s) => s.position)
   const lyrics = useQuery({
     queryKey: ['lyrics', track?.id],
     queryFn: () => api.get<LyricsResponse>(`/api/tracks/${String(track?.id)}/lyrics`),
@@ -26,7 +25,8 @@ export function LyricsPanel({ large = false }: { large?: boolean }) {
   })
   const synced = lyrics.data?.synced ?? null
   const lines = useMemo(() => (synced ? parseLrc(synced) : []), [synced])
-  const active = activeLine(lines, position + 0.25)
+  // La ligne, pas la position : la liste ne se redessine qu'au changement de ligne.
+  const active = usePlayer((s) => activeLine(lines, s.position + 0.25))
   const listRef = useRef<HTMLOListElement>(null)
 
   useEffect(() => {
