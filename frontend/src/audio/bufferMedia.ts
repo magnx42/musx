@@ -32,6 +32,8 @@ export class BufferMedia extends EventTarget {
   preload = 'auto'
   preservesPitch = true
   playbackRate = 1
+  /** Même interface que <audio> (choix du lecteur affiché par iOS) ; sans effet ici. */
+  muted = false
   paused = true
   ended = false
   error: MediaErrorLike | null = null

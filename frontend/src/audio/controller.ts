@@ -64,14 +64,17 @@ const engine = new AudioEngine({
   },
   onPlayingChange: (playing) => {
     usePlayer.getState().setPlaying(playing)
-    if (!('mediaSession' in navigator)) return
-    navigator.mediaSession.playbackState = playing ? 'playing' : 'paused'
-    // iOS rattache l'écran verrouillé (et la voiture) à l'élément qui joue ; les decks alternent à
-    // chaque morceau : on redonne titre, pochette et position dès que la lecture repart.
-    if (playing) {
-      updateMediaSession()
-      updatePositionState()
-    }
+    if (playing) errorStreak = 0
+    // Les decks alternent à chaque morceau : on redonne à iOS titre, pochette, état et position à
+    // chaque changement, pause comprise (un écran verrouillé resté en arrière se remet à jour).
+    updateMediaSession()
+    updatePositionState()
+  },
+  onChainFailed: () => {
+    // Le suivant n'a pas démarré (déjà signalé par onError) : on tente celui d'après, sans boucler.
+    if (errorStreak >= 3) return
+    errorStreak += 1
+    void player.next()
   },
   onNetworkLost: (track) => {
     toast.error(
@@ -619,7 +622,10 @@ function updateMediaSession() {
 
 function updatePositionState() {
   if (!('mediaSession' in navigator)) return
-  const track = currentTrack(usePlayer.getState())
+  const state = usePlayer.getState()
+  // Redonné à chaque passage : WebKit le repasse seul à « paused » quand un deck se libère.
+  navigator.mediaSession.playbackState = state.playing && !remote ? 'playing' : 'paused'
+  const track = currentTrack(state)
   if (!track || !engine.current) return
   try {
     navigator.mediaSession.setPositionState({
@@ -644,18 +650,8 @@ function installMediaSession() {
     ],
     ['previoustrack', () => void player.previous()],
     ['nexttrack', () => void player.next()],
-    [
-      'seekbackward',
-      (d) => {
-        player.seekBy(-(d.seekOffset ?? 10))
-      },
-    ],
-    [
-      'seekforward',
-      (d) => {
-        player.seekBy(d.seekOffset ?? 10)
-      },
-    ],
+    // Pas de `seekbackward` / `seekforward` : iOS remplaçait précédent / suivant par des sauts de
+    // quelques secondes. Le curseur de l'écran verrouillé (`seekto`) suffit pour se déplacer.
     [
       'seekto',
       (d) => {

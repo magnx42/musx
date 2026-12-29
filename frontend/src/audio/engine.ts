@@ -43,6 +43,8 @@ export interface EngineEvents {
    * chargé, en pause : un toucher sur lecture le relance. Ce n'est pas un fichier cassé.
    */
   onBlocked?: (track: Track) => void
+  /** Morceau fini, mais le suivant n'a pas pu démarrer : plus rien ne joue. */
+  onChainFailed?: () => void
 }
 
 /** Instantané pour le mode debug mix. */
@@ -155,6 +157,12 @@ export class AudioEngine {
   private contextStuck = false
   /** Transition lancée, en attente du chargement de B (réseau lent). */
   private transitionPending = false
+  /** Incrémenté par toute interruption (pause, seek, saut) : annule un enchaînement en attente. */
+  private interruptions = 0
+  /** `playTrack` en cours de chargement (sa génération) : l'élément est arrêté, c'est normal. */
+  private launching: number | null = null
+  /** Lecture demandée mais élément arrêté, constaté au passage précédent du chien de garde. */
+  private silentSince: number | null = null
   private recovery: { trackId: number; attempt: number; timer: number | undefined } | null = null
   private watchdog: number | undefined
   private stall: { position: number; since: number } | null = null
@@ -206,7 +214,9 @@ export class AudioEngine {
       const label = element.dataset.deck ?? '?'
       if (element.src && !isSilent(element.src)) {
         // Morceau déjà chargé (préchargé, ou en pause) : un play() dans le geste suffit à lever
-        // le verrou d'iOS ; pause() aussitôt, avant qu'un seul échantillon ne sorte.
+        // le verrou d'iOS ; pause() aussitôt, avant qu'un seul échantillon ne sorte. Son rétabli
+        // d'abord : muet, play() est toujours accepté et ne prouverait rien.
+        deck.setVisibleToSystem(true)
         void element
           .play()
           .then(() => {
@@ -218,15 +228,20 @@ export class AudioEngine {
             } else deck.unlocked = true // AbortError : la pause l'a coupé, le verrou est levé
           })
         element.pause()
+        deck.setVisibleToSystem(deck === this.active)
         continue
       }
+      deck.setVisibleToSystem(true)
       element.src = silentWav()
       void element
         .play()
         .then(() => {
           deck.unlocked = true
           // Un vrai morceau a pu prendre l'élément entre-temps : ne surtout pas le couper.
-          if (isSilent(element.src)) element.pause()
+          if (isSilent(element.src)) {
+            element.pause()
+            deck.setVisibleToSystem(false)
+          }
           if (report) this.diagnostic('lecteur déverrouillé', { deck: label })
         })
         .catch((error: unknown) => {
@@ -491,6 +506,7 @@ export class AudioEngine {
   async playTrack(track: Track, position?: number, autoplay = true): Promise<void> {
     this.ensureContext()
     const generation = ++this.generation
+    this.launching = generation
     this.wantPlaying = autoplay
     this.interrupted = null
     this.cancelRecovery()
@@ -527,6 +543,7 @@ export class AudioEngine {
         incoming.rampGain(1, START_FADE_S)
       } else {
         incoming.setGain(1)
+        incoming.setVisibleToSystem(true)
       }
       this.events.onPlayingChange(autoplay)
       this.prepareNext()
@@ -539,10 +556,15 @@ export class AudioEngine {
         this.prepareNext()
         return
       }
+      // Rien ne joue : ne pas rester affiché « en lecture » (le contrôleur peut passer au suivant).
+      this.wantPlaying = false
+      this.events.onPlayingChange(false)
       this.events.onError(
         track,
         error instanceof Error ? error.message : t('Lecture impossible', 'Playback failed'),
       )
+    } finally {
+      if (this.launching === generation) this.launching = null
     }
   }
 
@@ -744,6 +766,7 @@ export class AudioEngine {
       return
     }
     deck.setGain(0)
+    deck.setVisibleToSystem(false)
     this.prepared = deck.load(next, this.entryPosition()).catch((error: unknown) => {
       this.prepared = null
       this.events.onError(
@@ -830,6 +853,18 @@ export class AudioEngine {
     context: AudioContext,
   ): Promise<void> {
     this.transitionToken++
+    const interruptions = this.interruptions
+    // Pause, seek ou saut pendant une attente : l'enchaînement est abandonné. Sinon B démarrait
+    // après une pause : musique en route, app et écran verrouillé affichant « en pause ».
+    const abandoned = () => {
+      if (generation === this.generation && interruptions === this.interruptions) return false
+      // `playTrack` a pu reprendre ce deck pour un autre morceau : ne pas le couper.
+      if (to !== this.active) {
+        to.pause()
+        to.setVisibleToSystem(false)
+      }
+      return true
+    }
     const aRate = from.element.playbackRate || 1
     const scale = 1 / aRate
     const bRate = this.incomingRate(plan, aRate)
@@ -839,7 +874,7 @@ export class AudioEngine {
     try {
       if (!this.prepared) this.prepareNext()
       await this.prepared
-      if (generation !== this.generation) return
+      if (abandoned()) return
       // Position de B pour être à `b_start` pile à T0, à sa vitesse de mix.
       const lead = Math.max(0, t0 - context.currentTime)
       const wanted = plan.b_start + shift - lead * bRate
@@ -854,8 +889,10 @@ export class AudioEngine {
       if (plan.type === 'echo_out' && plan.bar_seconds) from.setEchoTime((plan.bar_seconds / 4) * scale)
       if (delay > 0.02) {
         scheduleAt(context, context.currentTime + delay, () => {
-          // Transition interrompue entre-temps (saut, pause) : B ne doit pas partir seul.
-          if (generation !== this.generation || this.running?.b !== to) return
+          // Saut ou pause entre-temps : B ne doit pas partir seul. Après un simple seek, B est
+          // resté le morceau en cours : il doit partir, sinon plus rien ne joue.
+          if (generation !== this.generation || to !== this.active) return
+          if (!this.wantPlaying || !to.element.paused) return
           to.play().catch((error: unknown) => {
             if (isNotAllowed(error)) {
               this.finishTransition()
@@ -870,24 +907,25 @@ export class AudioEngine {
         })
       } else {
         await to.play()
-        if (generation !== this.generation) {
-          to.pause()
-          return
-        }
+        if (abandoned()) return
         // Garde-fou : B doit être là où le plan l'attend (à la vitesse de mix près). Un écart de
         // plus d'un demi-temps ne se rattrape pas par la correction de phase (±3 %).
         const expected = plan.b_start + shift - Math.max(0, t0 - context.currentTime) * bRate
         if (Math.abs(to.position - expected) > 0.25) to.element.currentTime = Math.max(0, expected)
       }
     } catch (error) {
-      if (isNotAllowed(error) && generation === this.generation) {
+      if (abandoned()) return
+      if (isNotAllowed(error)) {
         this.transitionRefused(from, to, next)
         return
       }
+      to.setVisibleToSystem(false)
       this.events.onError(
         next,
         error instanceof Error ? error.message : t('Enchaînement impossible', 'Transition failed'),
       )
+      // A est déjà fini : sans relais, l'app restait « en lecture » à -0:00, sans aucun son.
+      if (!from.playing && this.wantPlaying) this.chainFailed()
       return
     }
     const start = Math.max(t0, context.currentTime)
@@ -926,6 +964,7 @@ export class AudioEngine {
   private transitionRefused(from: Deck, to: Deck, next: Track) {
     to.setGain(0)
     if (from.playing) {
+      to.setVisibleToSystem(false)
       this.diagnostic('enchaînement refusé sans geste : le morceau continue', {
         deck: to.element.dataset.deck ?? '?',
       })
@@ -941,6 +980,15 @@ export class AudioEngine {
     to.setRate(1)
     this.events.onAdvance(next)
     this.blocked(to, 'enchaînement')
+  }
+
+  /** Plus rien ne joue et rien ne suivra : l'état le dit, le contrôleur tente la suite. */
+  private chainFailed() {
+    this.wantPlaying = false
+    this.disarm()
+    this.diagnostic('enchaînement impossible')
+    this.events.onPlayingChange(false)
+    this.events.onChainFailed?.()
   }
 
   /**
@@ -1082,6 +1130,7 @@ export class AudioEngine {
 
   /** Termine immédiatement la transition en cours (le morceau sortant s'arrête). */
   private finishTransition() {
+    this.interruptions++
     this.stopPhaseLock()
     const running = this.running
     this.running = null
@@ -1221,17 +1270,23 @@ export class AudioEngine {
     const context = this.context
     if (!this.wantPlaying || !deck?.track || !context || this.recovery) {
       this.stall = null
+      this.silentSince = null
       return
     }
     if (context.state !== 'running') {
       this.reviveContext()
       return
     }
+    const now = Date.now()
     if (deck.element.paused || this.running) {
       this.stall = null
+      const expected = this.running !== null || this.transitionPending || this.launching !== null
+      if (expected) this.silentSince = null
+      else if (this.silentSince === null) this.silentSince = now
+      else this.recoverSilence(deck)
       return
     }
-    const now = Date.now()
+    this.silentSince = null
     const position = deck.position
     if (!this.stall || Math.abs(position - this.stall.position) > 0.05) {
       this.stall = { position, since: now }
@@ -1242,6 +1297,23 @@ export class AudioEngine {
       this.diagnostic('lecture bloquée (réseau)')
       this.recoverNetwork(deck)
     }
+  }
+
+  /**
+   * « En lecture », mais l'élément est arrêté depuis deux passages : une pause du système a été
+   * manquée (deck pas encore actif au moment de l'événement), ou un enchaînement s'est perdu.
+   * On relance vraiment ; à défaut, on affiche la pause.
+   */
+  private recoverSilence(deck: Deck) {
+    this.silentSince = null
+    this.diagnostic('en lecture sans son : relance', { ended: deck.element.ended })
+    if (deck.element.ended) {
+      this.trackFinished(deck)
+      return
+    }
+    this.resume().catch(() => {
+      this.systemPause('relance impossible', false)
+    })
   }
 
   /** Recharge le morceau en cours à la même position, avec des délais croissants, puis pause. */
@@ -1309,26 +1381,30 @@ export class AudioEngine {
     this.stall = null
   }
 
+  private trackFinished(deck: Deck) {
+    // Silence de déverrouillage iOS (unlock) : pas un vrai morceau, rien à enchaîner.
+    if (isSilent(deck.element.src)) return
+    if (deck !== this.active || this.fading) return
+    const next = this.nextTrack
+    // Transition déjà lancée, B encore en chargement (réseau lent) : elle enchaînera seule.
+    if (this.transitionPending) return
+    if (next && this.wantPlaying && this.context) {
+      // La fin est arrivée avant le déclencheur (morceau sans silence final, déclencheur
+      // retardé en arrière-plan, réseau lent) : on enchaîne au lieu de s'arrêter.
+      if (!this.armed) this.diagnostic('fin du morceau sans transition armée')
+      this.disarm()
+      const plan = localPlan(deck.track ?? next, next, { ...this.settings, mode: 'gapless' })
+      void this.transition(plan, this.context.currentTime, 0, this.generation)
+      return
+    }
+    this.wantPlaying = false
+    this.events.onPlayingChange(false)
+    this.events.onEnded()
+  }
+
   private watch(deck: Deck) {
     deck.element.addEventListener('ended', () => {
-      // Silence de déverrouillage iOS (unlock) : pas un vrai morceau, rien à enchaîner.
-      if (isSilent(deck.element.src)) return
-      if (deck !== this.active || this.fading) return
-      const next = this.nextTrack
-      // Transition déjà lancée, B encore en chargement (réseau lent) : elle enchaînera seule.
-      if (this.transitionPending) return
-      if (next && this.wantPlaying && this.context) {
-        // La fin est arrivée avant le déclencheur (morceau sans silence final, déclencheur
-        // retardé en arrière-plan, réseau lent) : on enchaîne au lieu de s'arrêter.
-        if (!this.armed) this.diagnostic('fin du morceau sans transition armée')
-        this.disarm()
-        const plan = localPlan(deck.track ?? next, next, { ...this.settings, mode: 'gapless' })
-        void this.transition(plan, this.context.currentTime, 0, this.generation)
-        return
-      }
-      this.wantPlaying = false
-      this.events.onPlayingChange(false)
-      this.events.onEnded()
+      this.trackFinished(deck)
     })
     deck.element.addEventListener('pause', () => {
       // Pause qui ne vient pas de l'app : iOS (appel, Siri, GPS, casque ou voiture débranché).

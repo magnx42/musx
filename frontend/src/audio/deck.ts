@@ -173,7 +173,8 @@ export class Deck {
   async load(track: Track, position: number, reload = false): Promise<void> {
     this.track = track
     const element = this.element
-    if (reload || !element.src.endsWith(track.audio_url)) {
+    // Fichier déjà en erreur : sans rechargement, `loadedmetadata` n'arriverait jamais.
+    if (reload || element.error || !element.src.endsWith(track.audio_url)) {
       element.src = track.audio_url
       element.load()
     }
@@ -211,7 +212,19 @@ export class Deck {
     param.setValueCurveAtTime(curve, at, Math.max(seconds, 0.01))
   }
 
+  /**
+   * Un seul lecteur visible par iOS (D-069). L'écran verrouillé suit l'élément touché en dernier,
+   * même en pause, et ignore `mediaSession.playbackState` : le morceau suivant, préchargé et
+   * arrêté, y affichait « en pause » pendant que l'autre deck jouait. WebKit écarte un élément
+   * `muted` de ce choix ; il ne sonnait pas de toute façon.
+   */
+  setVisibleToSystem(visible: boolean) {
+    if (this.element.muted === visible) this.element.muted = !visible
+  }
+
   async play(): Promise<void> {
+    // Avant play() : rétablir le son d'un élément qui joue peut le mettre en pause sur iOS.
+    this.setVisibleToSystem(true)
     try {
       await this.element.play()
       this.unlocked = true
@@ -228,6 +241,7 @@ export class Deck {
   /** Arrête et libère le flux réseau (le prochain chargement repart de zéro). */
   unload() {
     this.element.pause()
+    this.setVisibleToSystem(false)
     this.setGain(0)
     this.resetEffects()
     this.setRate(1)

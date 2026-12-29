@@ -652,3 +652,115 @@ test('téléphone : le son est toujours à 100 %, on dose avec les boutons du t�
   await bar(page).getByRole('slider', { name: 'Volume' }).fill('1')
   await expect.poll(gain).toBe(1)
 })
+
+/** Lecteurs contenant un vrai morceau (pas vides, pas le silence de déverrouillage). */
+const LOADED_DECKS = `window.__musix.player.benchTaps().elements
+  .filter((e) => e.src && !e.src.startsWith('blob:'))
+  .map((e) => ({ playing: !e.paused, muted: e.muted }))`
+
+/** Lance le premier d'une file de `count` morceaux, enchaînés sans fondu. */
+async function playGapless(page: Page, prefix: string, count: number): Promise<string[]> {
+  await login(page)
+  const titles = await seed(page, prefix, count)
+  await page.goto('/settings')
+  await page.getByRole('radio', { name: /Gapless/ }).check()
+  await playTrack(page, prefix, titles[0] ?? '')
+  await expect.poll(() => position(page), { timeout: 10_000 }).toBeGreaterThan(0.5)
+  return titles
+}
+
+test('écran verrouillé : iOS ne voit que le lecteur qui joue, avec précédent / suivant', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(90_000)
+  await page.addInitScript(`
+    window.__actions = {}
+    if (navigator.mediaSession) {
+      const set = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession)
+      navigator.mediaSession.setActionHandler = (name, handler) => {
+        window.__actions[name] = Boolean(handler)
+        return set(name, handler)
+      }
+    }
+  `)
+  const titles = await playGapless(page, `verrou ${browserName} ${unique()}`, 3)
+  // Le suivant est préchargé, à l'arrêt : muet, donc écarté par WebKit de l'écran verrouillé.
+  const expected = [
+    { playing: false, muted: true },
+    { playing: true, muted: false },
+  ]
+  const decks = async () =>
+    (await page.evaluate<{ playing: boolean; muted: boolean }[]>(LOADED_DECKS)).sort(
+      (a, b) => Number(a.playing) - Number(b.playing),
+    )
+  await expect.poll(decks, { timeout: 8_000 }).toEqual(expected)
+  // Les lecteurs s'échangent leur rôle à chaque morceau : pareil après l'enchaînement.
+  await expect(bar(page).getByRole('button', { name: `Ouvrir le lecteur : ${titles[1] ?? ''}` })).toBeVisible(
+    { timeout: 25_000 },
+  )
+  await expect.poll(decks, { timeout: 8_000 }).toEqual(expected)
+
+  const actions = await page.evaluate<Record<string, boolean>>('window.__actions')
+  expect(actions).toMatchObject({ play: true, pause: true, previoustrack: true, nexttrack: true })
+  // Présents, iOS affichait des sauts de quelques secondes à la place de précédent / suivant.
+  expect(actions).not.toHaveProperty('seekforward')
+  expect(actions).not.toHaveProperty('seekbackward')
+})
+
+test('pause pendant que le morceau suivant démarre : tout s’arrête vraiment', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(90_000)
+  // Démarrage lent du suivant (iPhone, réseau mobile) : play() met 2 s à répondre.
+  await page.addInitScript(`
+    const play = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function (...args) {
+      const started = play.apply(this, args)
+      if (!window.__slow || !this.src || this.src.startsWith('blob:')) return started
+      window.__slow = false
+      window.__starting = true
+      return started.then(() => new Promise((resolve) => setTimeout(resolve, 2000)))
+    }
+  `)
+  await playGapless(page, `pausemix ${browserName} ${unique()}`, 2)
+  await page.evaluate('window.__slow = true')
+  await page.waitForFunction('window.__starting', undefined, { timeout: 20_000 })
+  await page.evaluate('window.__musix.player.pause()')
+  await page.waitForTimeout(3000)
+  await expect(bar(page).getByRole('button', { name: 'Lecture', exact: true })).toBeVisible()
+  const playing = `window.__musix.player.benchTaps().elements.some((e) => !e.paused)`
+  expect(await page.evaluate(playing)).toBe(false)
+  // Et le bouton lecture relance.
+  await bar(page).getByRole('button', { name: 'Lecture', exact: true }).click()
+  await expect.poll(() => page.evaluate(playing), { timeout: 5_000 }).toBe(true)
+})
+
+test('morceau suivant qui ne démarre pas : jamais « en lecture » sans son', async ({ page, browserName }) => {
+  test.setTimeout(90_000)
+  await page.addInitScript(`
+    const play = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function (...args) {
+      if (window.__broken && this.src && !this.src.startsWith('blob:')) {
+        window.__refused = true
+        return Promise.reject(new DOMException('échec simulé', 'NotSupportedError'))
+      }
+      return play.apply(this, args)
+    }
+  `)
+  await playGapless(page, `echec ${browserName} ${unique()}`, 2)
+  await page.evaluate('window.__broken = true')
+  await page.waitForFunction('window.__refused', undefined, { timeout: 20_000 })
+  await expect(bar(page).getByRole('button', { name: 'Lecture', exact: true })).toBeVisible({
+    timeout: 15_000,
+  })
+  // Le lecteur n'est pas bloqué : dès que c'est possible, un appui relance la musique.
+  await page.evaluate('window.__broken = false')
+  await bar(page).getByRole('button', { name: 'Lecture', exact: true }).click()
+  await expect
+    .poll(() => page.evaluate(`window.__musix.player.benchTaps().elements.some((e) => !e.paused)`), {
+      timeout: 8_000,
+    })
+    .toBe(true)
+})
