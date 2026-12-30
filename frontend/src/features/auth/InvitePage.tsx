@@ -5,6 +5,7 @@ import { ApiError } from '@/lib/api'
 import { Logo, Wordmark } from '@/ui/Logo'
 
 import { useAcceptInvitation, useInvitation, useMe } from './auth'
+import { PasswordField } from '@/ui/PasswordField'
 import { t } from '@/lib/i18n'
 
 const MIN_LENGTH = 12
@@ -104,40 +105,26 @@ export function InvitePage() {
                 )}
               </span>
             </label>
-            <label className="mb-4 block">
-              <span className="mb-1.5 block text-sm text-[var(--color-fg-muted)]">
-                {t('Mot de passe', 'Password')}
-              </span>
-              <input
-                name="password"
-                type="password"
-                autoComplete="new-password"
-                required
-                minLength={MIN_LENGTH}
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value)
-                }}
-                className={fieldClass}
-              />
-            </label>
-            <label className="mb-2 block">
-              <span className="mb-1.5 block text-sm text-[var(--color-fg-muted)]">
-                {t('Confirmer le mot de passe', 'Confirm password')}
-              </span>
-              <input
-                name="confirm"
-                type="password"
-                autoComplete="new-password"
-                required
-                value={confirm}
-                aria-invalid={mismatch}
-                onChange={(e) => {
-                  setConfirm(e.target.value)
-                }}
-                className={fieldClass}
-              />
-            </label>
+            <PasswordField
+              label={t('Mot de passe', 'Password')}
+              name="password"
+              autoComplete="new-password"
+              minLength={MIN_LENGTH}
+              value={password}
+              onChange={setPassword}
+              inputClassName={fieldClass}
+              className="mb-4"
+            />
+            <PasswordField
+              label={t('Confirmer le mot de passe', 'Confirm password')}
+              name="confirm"
+              autoComplete="new-password"
+              value={confirm}
+              invalid={mismatch}
+              onChange={setConfirm}
+              inputClassName={fieldClass}
+              className="mb-2"
+            />
             <p className="mb-6 text-xs text-[var(--color-fg-muted)]" aria-live="polite">
               {mismatch
                 ? t('Les deux mots de passe ne correspondent pas.', 'The two passwords don’t match.')

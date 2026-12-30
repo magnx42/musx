@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useChangePassword, useMe } from '@/features/auth/auth'
 import { toast } from '@/stores/toasts'
 import { PrimaryButton, inputClass } from '@/ui/primitives'
+import { PasswordField } from '@/ui/PasswordField'
 import { t } from '@/lib/i18n'
 
 const MIN_LENGTH = 12
@@ -57,53 +58,29 @@ export function PasswordSection() {
           hidden
           readOnly
         />
-        <label className="block">
-          <span className="mb-1.5 block text-sm text-[var(--color-fg-muted)]">
-            {t('Mot de passe actuel', 'Current password')}
-          </span>
-          <input
-            type="password"
-            autoComplete="current-password"
-            required
-            value={current}
-            onChange={(e) => {
-              setCurrent(e.target.value)
-            }}
-            className={`${inputClass} w-full`}
-          />
-        </label>
-        <label className="block">
-          <span className="mb-1.5 block text-sm text-[var(--color-fg-muted)]">
-            {t('Nouveau mot de passe', 'New password')}
-          </span>
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={MIN_LENGTH}
-            value={next}
-            onChange={(e) => {
-              setNext(e.target.value)
-            }}
-            className={`${inputClass} w-full`}
-          />
-        </label>
-        <label className="block">
-          <span className="mb-1.5 block text-sm text-[var(--color-fg-muted)]">
-            {t('Confirmer le nouveau', 'Confirm new password')}
-          </span>
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            value={confirm}
-            aria-invalid={mismatch}
-            onChange={(e) => {
-              setConfirm(e.target.value)
-            }}
-            className={`${inputClass} w-full`}
-          />
-        </label>
+        <PasswordField
+          label={t('Mot de passe actuel', 'Current password')}
+          autoComplete="current-password"
+          value={current}
+          onChange={setCurrent}
+          inputClassName={`${inputClass} w-full`}
+        />
+        <PasswordField
+          label={t('Nouveau mot de passe', 'New password')}
+          autoComplete="new-password"
+          minLength={MIN_LENGTH}
+          value={next}
+          onChange={setNext}
+          inputClassName={`${inputClass} w-full`}
+        />
+        <PasswordField
+          label={t('Confirmer le nouveau', 'Confirm new password')}
+          autoComplete="new-password"
+          value={confirm}
+          invalid={mismatch}
+          onChange={setConfirm}
+          inputClassName={`${inputClass} w-full`}
+        />
         <p className="text-xs text-[var(--color-fg-muted)]" aria-live="polite">
           {mismatch
             ? t('Les deux mots de passe ne correspondent pas.', 'The two passwords don’t match.')

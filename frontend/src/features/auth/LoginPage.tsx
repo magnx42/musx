@@ -4,6 +4,7 @@ import { Navigate } from 'react-router'
 import { Logo, Wordmark } from '@/ui/Logo'
 
 import { useLogin, useMe } from './auth'
+import { PasswordField } from '@/ui/PasswordField'
 import { t } from '@/lib/i18n'
 
 export function LoginPage() {
@@ -54,22 +55,15 @@ export function LoginPage() {
           />
         </label>
 
-        <label className="mb-6 block">
-          <span className="mb-1.5 block text-sm text-[var(--color-fg-muted)]">
-            {t('Mot de passe', 'Password')}
-          </span>
-          <input
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(e) => {
-              setPassword(e.target.value)
-            }}
-            className="h-12 w-full rounded-2xl border border-[var(--color-line)] bg-black/25 px-4 outline-none focus-visible:border-[var(--color-pink-300)]"
-          />
-        </label>
+        <PasswordField
+          label={t('Mot de passe', 'Password')}
+          name="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={setPassword}
+          inputClassName="h-12 w-full rounded-2xl border border-[var(--color-line)] bg-black/25 px-4 outline-none focus-visible:border-[var(--color-pink-300)]"
+          className="mb-6"
+        />
 
         {login.error && (
           <p role="alert" className="mb-4 text-sm text-[var(--color-danger)]">

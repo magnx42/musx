@@ -79,3 +79,15 @@ test('invitation : créer son compte, puis changer de mot de passe dans les rég
   await page.goto(`/invite${hash}`)
   await expect(page.getByRole('alert')).toContainText('invalide, expiré ou a déjà servi')
 })
+
+test('œil du mot de passe : affiche puis masque ce qu’on écrit', async ({ page }) => {
+  await page.goto('/login')
+  const field = page.getByLabel('Mot de passe')
+  await field.fill('secret')
+  await expect(field).toHaveAttribute('type', 'password')
+  await page.getByRole('button', { name: 'Afficher la saisie' }).click()
+  await expect(field).toHaveAttribute('type', 'text')
+  await expect(field).toHaveValue('secret')
+  await page.getByRole('button', { name: 'Masquer la saisie' }).click()
+  await expect(field).toHaveAttribute('type', 'password')
+})
