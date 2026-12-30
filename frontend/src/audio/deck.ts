@@ -234,6 +234,17 @@ export class Deck {
     }
   }
 
+  /**
+   * Remet cet élément en tête des lecteurs d'iOS (D-071). Un bouton de l'écran verrouillé est
+   * envoyé au dernier lecteur démarré, et le contexte audio en est un (`audioSession` =
+   * `playback`) : s'il passe devant, suivant / précédent sont perdus et « pause » ne suspend que
+   * lui. Rappeler `play()` sur un élément qui joue déjà ne change rien au son, seulement l'ordre.
+   */
+  claimSystemControls() {
+    if (!this.playing || this.element instanceof BufferMedia) return
+    this.element.play().catch(() => undefined)
+  }
+
   pause() {
     this.element.pause()
   }

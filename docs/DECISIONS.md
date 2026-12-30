@@ -400,3 +400,10 @@ Format court : contexte → décision → conséquences. Les plus récentes en b
 - Décision, télé seulement : fond dessiné une fois par morceau dans une image de 320 × 180 (`TvBackdrop`), fixe, en fondu au changement de morceau ; panneaux translucides sans flou (`.tv-panel`). Le lecteur du téléphone et du PC garde `AmbientCover`.
 - Paroles et karaoké ne se redessinent qu'au changement de ligne (sauf le remplissage de la ligne chantée). La file n'est plus réécrite dans le stockage local 4 fois par seconde sur la télé, mais au plus toutes les 10 s.
 - Résultat, même mesure : 60 images par seconde sur les quatre affichages. À confirmer sur la vraie télé.
+
+## D-071 · Écran verrouillé iPhone : les boutons vont au morceau, pas au contexte audio
+- Constat : après un changement de morceau, suivant / précédent sans effet, et « pause » qui n'arrête pas la musique. Reproduit sur un iPhone 16 simulé (iOS 26.3) en envoyant les commandes système écran verrouillé.
+- Deux causes qui se cumulent. (1) Avant D-069, iOS publiait « en pause » dès l'enchaînement alors que la musique jouait : le bouton envoyait « lecture ». (2) **Restait après D-069** : iOS envoie les boutons à la première session capable de les recevoir, celle démarrée en dernier. Avec `audioSession.type = 'playback'`, l'`AudioContext` en est une, et `context.resume()` le met en tête **même s'il tourne déjà**. `resume()` l'appelait après `play()` : après une pause puis une reprise, « pause » suspendait le contexte, que le moteur relançait aussitôt, et suivant / précédent étaient perdus.
+- Décision : ne jamais relancer un contexte déjà en marche (`wakeContext`), et rappeler `play()` sur l'élément qui joue (`claimSystemControls`) après une reprise, une transition ou un redémarrage du contexte. Sans effet sur le son, cela le remet en tête.
+- Écarté : `audioSession` en `auto`. Le contexte ne serait plus candidat, mais iOS le couperait en arrière-plan.
+- Limite : le simulateur n'affiche pas le lecteur de l'écran verrouillé. Les commandes sont vérifiées, l'aspect des boutons (grisés) ne l'est que sur un vrai iPhone.

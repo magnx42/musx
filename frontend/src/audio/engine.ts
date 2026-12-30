@@ -592,7 +592,7 @@ export class AudioEngine {
     // play() AVANT toute attente : iOS ne l'accepte que pendant le geste (attendre d'abord la
     // relance du contexte audio le faisait refuser). Le contexte, lui, a été relancé plus haut.
     const started = deck.play()
-    await this.context?.resume().catch(() => undefined)
+    await this.wakeContext()
     try {
       await started
     } catch (error) {
@@ -600,9 +600,19 @@ export class AudioEngine {
       this.blocked(deck, 'reprise')
       return
     }
+    deck.claimSystemControls()
     deck.rampGain(1, START_FADE_S)
     this.events.onPlayingChange(true)
     this.arm()
+  }
+
+  /**
+   * Relance le contexte audio s'il est arrêté. Déjà en marche, surtout ne pas y toucher : iOS le
+   * ferait passer devant le morceau et lui enverrait les boutons de l'écran verrouillé (D-071).
+   */
+  private async wakeContext() {
+    if (this.context?.state === 'running') return
+    await this.context?.resume().catch(() => undefined)
   }
 
   pause() {
@@ -1125,7 +1135,10 @@ export class AudioEngine {
     this.arm()
     // Le morceau sortant vient d'être libéré : on redonne à iOS l'état réel (en lecture), sinon
     // l'écran verrouillé peut rester sur le deck qui s'est arrêté.
-    if (this.active?.playing) this.events.onPlayingChange(true)
+    if (this.active?.playing) {
+      this.active.claimSystemControls()
+      this.events.onPlayingChange(true)
+    }
   }
 
   /** Termine immédiatement la transition en cours (le morceau sortant s'arrête). */
@@ -1176,6 +1189,8 @@ export class AudioEngine {
     this.diagnostic('contexte audio')
     if (context.state === 'running') {
       this.contextStuck = false
+      // Le contexte vient de (re)démarrer : iOS l'a placé devant le morceau.
+      this.active?.claimSystemControls()
       this.resumeAfterInterruption()
       return
     }
@@ -1361,7 +1376,7 @@ export class AudioEngine {
       deck.setGain(0)
       await deck.load(track, position, true)
       if (!stillWanted()) return
-      await this.context?.resume().catch(() => undefined)
+      await this.wakeContext()
       await deck.play()
       if (!stillWanted()) return
       deck.rampGain(1, START_FADE_S)
@@ -1425,7 +1440,7 @@ export class AudioEngine {
       this.wantPlaying = true
       this.interrupted = null
       this.diagnostic('reprise par le système')
-      void this.context?.resume().catch(() => undefined)
+      void this.wakeContext()
       if (deck.gain.gain.value < 0.999) deck.rampGain(1, START_FADE_S)
       this.events.onPlayingChange(true)
       this.arm()

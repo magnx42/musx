@@ -764,3 +764,47 @@ test('morceau suivant qui ne démarre pas : jamais « en lecture » sans son', a
     })
     .toBe(true)
 })
+
+test('boutons de l’écran verrouillé : le morceau reste devant le contexte audio', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(90_000)
+  // iOS envoie les boutons au dernier lecteur démarré, et `AudioContext.resume()` en est un, même
+  // sur un contexte déjà en marche. On note l'ordre : un play() de morceau doit toujours finir.
+  await page.addInitScript(`
+    window.__starts = []
+    const play = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function (...args) {
+      if (this.src && !this.src.startsWith('blob:')) window.__starts.push('morceau')
+      return play.apply(this, args)
+    }
+    const resume = AudioContext.prototype.resume
+    AudioContext.prototype.resume = function (...args) {
+      window.__starts.push('contexte')
+      return resume.apply(this, args)
+    }
+  `)
+  const titles = await playGapless(page, `boutons ${browserName} ${unique()}`, 2)
+  const last = () => page.evaluate<string | undefined>('window.__starts.at(-1)')
+  // Pause puis lecture : c'est là que « pause » et « suivant » cessaient de répondre.
+  await bar(page).getByRole('button', { name: 'Pause', exact: true }).click()
+  await page.evaluate('window.__starts = []')
+  await bar(page).getByRole('button', { name: 'Lecture', exact: true }).click()
+  await expect(bar(page).getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(await last()).toBe('morceau')
+  // Contexte suspendu par iOS puis relancé par l'app : pareil.
+  await page.evaluate(
+    `(() => { window.__starts = []; return window.__musix.player.audioContext.suspend() })()`,
+  )
+  await expect
+    .poll(() => page.evaluate<string[]>('window.__starts'), { timeout: 5_000 })
+    .toEqual(['contexte', 'morceau'])
+  // Et après l'enchaînement sur le morceau suivant.
+  await expect(bar(page).getByRole('button', { name: `Ouvrir le lecteur : ${titles[1] ?? ''}` })).toBeVisible(
+    { timeout: 25_000 },
+  )
+  await page.waitForTimeout(500)
+  expect(await last()).toBe('morceau')
+})
