@@ -20,6 +20,7 @@ import { Logo, Wordmark } from '@/ui/Logo'
 import { Toaster } from '@/ui/Toaster'
 
 import { AccountMenu } from './AccountMenu'
+import { InstallHint } from './InstallHint'
 import { isNavActive, MAIN_NAV, useActiveDownloads, type NavItem } from './nav'
 import { Sidebar } from './Sidebar'
 import { t } from '@/lib/i18n'
@@ -99,6 +100,7 @@ export function Shell() {
       <DebugMix />
       <TogetherInviteBanner />
       <OfflineBanner />
+      <InstallHint />
 
       {/* Navigation mobile : verre dense, le contenu défile dessous sans jamais se lire au travers. */}
       <nav

@@ -414,3 +414,8 @@ Format court : contexte → décision → conséquences. Les plus récentes en b
 - **Pause ignorée** : après des pause / lecture écran verrouillé, iOS relançait lui-même le morceau au déverrouillage, et l'app l'acceptait comme une fin d'appel. Décision : seule une interruption constatée (`interrupted`) peut repartir seule ; sinon l'élément est remis en pause.
 - **Appuis rapprochés** : une reprise encore en attente pouvait se terminer après la pause suivante et remettre l'app « en lecture ». Décision : compteur `intent`, seule la dernière demande compte ; l'état s'affiche dès l'appui.
 - Limite : simulateur, pas un vrai iPhone.
+
+## D-073 · Aide « Mets musX sur ton écran d'accueil »
+- Bulle au-dessus du mini-lecteur, seulement dans le navigateur d'un téléphone ou d'une tablette : jamais dans l'app installée, ni sur ordinateur, ni par-dessus le lecteur plein écran.
+- iOS ne permet pas de lancer l'installation depuis un site : la bulle décrit les gestes (iOS 26 : ••• → Partager → En voir plus → Sur l'écran d'accueil ; parcours suivi sur le simulateur). Sur Android, bouton « Installer » si le navigateur le propose.
+- Croix : la bulle revient après 7 jours. « Ne plus afficher » : plus jamais sur cet appareil.

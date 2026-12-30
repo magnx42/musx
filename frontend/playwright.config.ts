@@ -30,7 +30,23 @@ export default defineConfig({
       testIgnore: /offline\.spec/,
     },
     // iPhone = cible prioritaire : WebKit en viewport mobile.
-    { name: 'iphone-webkit', use: { ...devices['iPhone 15'] }, testIgnore: /offline\.spec/ },
+    // La bulle « écran d'accueil » (D-073) est déjà fermée : elle couvrirait le bas des pages.
+    {
+      name: 'iphone-webkit',
+      use: {
+        ...devices['iPhone 15'],
+        storageState: {
+          cookies: [],
+          origins: [
+            {
+              origin: `http://localhost:${String(WEB_PORT)}`,
+              localStorage: [{ name: 'musx-install-hint', value: 'never' }],
+            },
+          ],
+        },
+      },
+      testIgnore: /offline\.spec/,
+    },
     // Hors ligne : il faut l'app compilée (service worker), servie à part (D-046).
     {
       name: 'offline-chromium',
