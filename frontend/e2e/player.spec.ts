@@ -808,3 +808,46 @@ test('boutons de l’écran verrouillé : le morceau reste devant le contexte au
   await page.waitForTimeout(500)
   expect(await last()).toBe('morceau')
 })
+
+test('pause demandée : une relance par iOS au déverrouillage ne redémarre pas la musique', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(60_000)
+  // Boutons déclarés avec le nombre de lecteurs déjà créés : iOS ignore ceux déclarés trop tôt.
+  await page.addInitScript(`
+    window.__declared = {}
+    window.__actions = {}
+    const Native = window.AudioContext
+    window.AudioContext = class extends Native {
+      constructor(...args) { super(...args); window.__audioReady = true }
+    }
+    const set = MediaSession.prototype.setActionHandler
+    MediaSession.prototype.setActionHandler = function (name, handler) {
+      window.__declared[name] = Boolean(window.__audioReady)
+      window.__actions[name] = handler
+      return set.call(this, name, handler)
+    }
+  `)
+  await playGapless(page, `relance ${browserName} ${unique()}`, 2)
+  // Suivant et précédent grisés sur l'écran verrouillé : ils n'étaient déclarés qu'au chargement.
+  const declared = await page.evaluate<Record<string, boolean>>('window.__declared')
+  expect(declared.nexttrack).toBe(true)
+  expect(declared.previoustrack).toBe(true)
+
+  // Appuis rapprochés sur l'écran verrouillé, terminés par une pause.
+  await page.evaluate(`(() => {
+    const { play, pause } = window.__actions
+    for (const press of [pause, play, pause, play, pause]) press({})
+  })()`)
+  await expect(bar(page).getByRole('button', { name: 'Lecture', exact: true })).toBeVisible()
+  await page.waitForTimeout(800)
+  await expect(bar(page).getByRole('button', { name: 'Lecture', exact: true })).toBeVisible()
+
+  // iOS relance lui-même l'élément du morceau en pause : l'app doit le remettre en pause.
+  const active = 'window.__musix.player.benchTaps().elements.find((e) => e.src && !e.muted)'
+  await page.evaluate(`${active}.play().catch(() => undefined)`)
+  await page.waitForTimeout(800)
+  expect(await page.evaluate(`${active}.paused`)).toBe(true)
+  await expect(bar(page).getByRole('button', { name: 'Lecture', exact: true })).toBeVisible()
+})

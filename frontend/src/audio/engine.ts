@@ -155,6 +155,8 @@ export class AudioEngine {
   private interrupted: { since: number } | null = null
   /** Contexte audio qu'iOS n'a pas voulu relancer : le prochain geste le reconstruit. */
   private contextStuck = false
+  /** Dernière demande lecture / pause : une reprise encore en attente ne doit pas l'écraser. */
+  private intent = 0
   /** Transition lancée, en attente du chargement de B (réseau lent). */
   private transitionPending = false
   /** Incrémenté par toute interruption (pause, seek, saut) : annule un enchaînement en attente. */
@@ -506,6 +508,7 @@ export class AudioEngine {
   async playTrack(track: Track, position?: number, autoplay = true): Promise<void> {
     this.ensureContext()
     const generation = ++this.generation
+    this.intent++
     this.launching = generation
     this.wantPlaying = autoplay
     this.interrupted = null
@@ -587,19 +590,25 @@ export class AudioEngine {
     this.ensureContext()
     const deck = this.active
     if (!deck?.track) return
+    const intent = ++this.intent
     this.wantPlaying = true
     this.interrupted = null
     // play() AVANT toute attente : iOS ne l'accepte que pendant le geste (attendre d'abord la
     // relance du contexte audio le faisait refuser). Le contexte, lui, a été relancé plus haut.
     const started = deck.play()
-    await this.wakeContext()
+    // Affiché tout de suite : un second appui rapide doit mettre en pause, pas relancer.
+    this.events.onPlayingChange(true)
     try {
-      await started
+      await Promise.all([started, this.wakeContext()])
     } catch (error) {
+      // Pause (ou autre morceau) pendant l'attente : play() est abandonné, c'est normal.
+      if (intent !== this.intent) return
       if (!isNotAllowed(error)) throw error
       this.blocked(deck, 'reprise')
       return
     }
+    // Sans ce contrôle, une reprise dépassée remettait l'app « en lecture » après la pause.
+    if (intent !== this.intent) return
     deck.claimSystemControls()
     deck.rampGain(1, START_FADE_S)
     this.events.onPlayingChange(true)
@@ -616,6 +625,7 @@ export class AudioEngine {
   }
 
   pause() {
+    this.intent++
     this.wantPlaying = false
     this.interrupted = null
     this.cancelRecovery()
@@ -712,6 +722,7 @@ export class AudioEngine {
 
   stop() {
     this.generation++
+    this.intent++
     this.wantPlaying = false
     this.interrupted = null
     this.cancelRecovery()
@@ -1224,6 +1235,7 @@ export class AudioEngine {
   private rebuild() {
     this.diagnostic('contexte audio bloqué : reconstruction')
     this.generation++
+    this.intent++
     this.wantPlaying = false
     this.interrupted = null
     this.contextStuck = false
@@ -1263,6 +1275,7 @@ export class AudioEngine {
    */
   private systemPause(reason: string, resumable = true) {
     if (!this.wantPlaying) return
+    this.intent++
     this.wantPlaying = false
     this.interrupted = resumable ? { since: Date.now() } : null
     this.diagnostic(reason)
@@ -1437,6 +1450,14 @@ export class AudioEngine {
       if (isSilent(deck.element.src) || deck !== this.active || !deck.track || this.wantPlaying) return
       // Déverrouillage (play() puis pause() aussitôt) : l'élément est déjà reparti en pause.
       if (deck.element.paused) return
+      // Pause demandée (écran verrouillé, casque, app) : au déverrouillage, iOS relance parfois un
+      // morceau mis en pause pendant que l'écran était éteint. Seule une interruption peut
+      // repartir d'elle-même (D-072).
+      if (!this.interrupted) {
+        this.diagnostic('relance par iOS refusée : pause demandée')
+        deck.element.pause()
+        return
+      }
       this.wantPlaying = true
       this.interrupted = null
       this.diagnostic('reprise par le système')

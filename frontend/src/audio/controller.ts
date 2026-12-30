@@ -64,7 +64,11 @@ const engine = new AudioEngine({
   },
   onPlayingChange: (playing) => {
     usePlayer.getState().setPlaying(playing)
-    if (playing) errorStreak = 0
+    if (playing) {
+      errorStreak = 0
+      // iOS oublie les boutons déclarés avant la création du premier lecteur (D-072).
+      installMediaSession()
+    }
     // Les decks alternent à chaque morceau : on redonne à iOS titre, pochette, état et position à
     // chaque changement, pause comprise (un écran verrouillé resté en arrière se remet à jour).
     updateMediaSession()
@@ -638,6 +642,11 @@ function updatePositionState() {
   }
 }
 
+/**
+ * Boutons de l'écran verrouillé. À redéclarer à chaque lecture : WebKit ne transmet « suivant » et
+ * « précédent » au système que si un lecteur audio existe déjà. Déclarés seulement au démarrage de
+ * l'app, ils restaient grisés (D-072).
+ */
 function installMediaSession() {
   if (!('mediaSession' in navigator)) return
   const handlers: [MediaSessionAction, MediaSessionActionHandler][] = [

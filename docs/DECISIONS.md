@@ -407,3 +407,10 @@ Format court : contexte → décision → conséquences. Les plus récentes en b
 - Décision : ne jamais relancer un contexte déjà en marche (`wakeContext`), et rappeler `play()` sur l'élément qui joue (`claimSystemControls`) après une reprise, une transition ou un redémarrage du contexte. Sans effet sur le son, cela le remet en tête.
 - Écarté : `audioSession` en `auto`. Le contexte ne serait plus candidat, mais iOS le couperait en arrière-plan.
 - Limite : le simulateur n'affiche pas le lecteur de l'écran verrouillé. Les commandes sont vérifiées, l'aspect des boutons (grisés) ne l'est que sur un vrai iPhone.
+
+## D-072 · Lecteur Apple : précédent / suivant grisés, pause ignorée après plusieurs appuis
+- Reproduit sur un iPhone simulé (iOS 26.3), musX installée sur l'écran d'accueil, en touchant le lecteur Apple de la Dynamic Island : « Piste précédente » et « Piste suivante » désactivées, « suivant » sans effet.
+- **Boutons grisés** : les actions `mediaSession` étaient déclarées au démarrage de l'app. WebKit ne les transmet à iOS que si un lecteur audio existe déjà ; elles étaient perdues, et iOS ne gardait que lecture et pause. Décision : les redéclarer à chaque passage en lecture.
+- **Pause ignorée** : après des pause / lecture écran verrouillé, iOS relançait lui-même le morceau au déverrouillage, et l'app l'acceptait comme une fin d'appel. Décision : seule une interruption constatée (`interrupted`) peut repartir seule ; sinon l'élément est remis en pause.
+- **Appuis rapprochés** : une reprise encore en attente pouvait se terminer après la pause suivante et remettre l'app « en lecture ». Décision : compteur `intent`, seule la dernière demande compte ; l'état s'affiche dès l'appui.
+- Limite : simulateur, pas un vrai iPhone.
