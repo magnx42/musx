@@ -10,22 +10,22 @@ dependencies = [
     "arq>=0.28.0",
     "beat-this>=1.1.0",
     "essentia==2.1b6.dev1389",
-    "fastapi>=0.165.1",
+    "fastapi>=0.170.3",
     "httpx>=0.29.0",
     "mutagen>=1.48.1",
-    "numpy>=2.5.5",
+    "numpy>=2.6.0",
     "pillow>=13.0.0",
     "pydantic-settings>=2.16.4",
-    "python-multipart>=0.0.34",
+    "python-multipart>=0.0.37",
     "pywebpush>=2.5.0",
     "redis>=5",
     "soxr>=1.2.0",
-    "sqlalchemy>=2.1",
-    "torch>=2.15.0",
+    "sqlalchemy>=2.1.10",
+    "torch>=2.16.0",
     "torchaudio>=2.11.1",
-    "typer>=0.29.3",
-    "uvicorn[standard]>=0.55.0",
-    "ytmusicapi>=1.12.4",
+    "typer>=0.31.0",
+    "uvicorn[standard]>=0.58.0",
+    "ytmusicapi>=1.12.5",
 ]
 
 [project.scripts]
@@ -51,13 +51,13 @@ packages = ["src/musix"]
 
 [dependency-groups]
 dev = [
-    "fakeredis>=2.41.0",
-    "httpx2>=2.17.1",
-    "mypy>=2.4.1",
+    "fakeredis>=2.42.1",
+    "httpx2>=2.18.4",
+    "mypy>=2.5.0",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
-    "pyyaml>=6.0.4",
-    "ruff>=0.17.6",
+    "pyyaml>=6.0.5",
+    "ruff>=0.17.8",
 ]
 
 [tool.ruff]
